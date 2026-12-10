@@ -26,24 +26,29 @@ export default function AdminSidebar() {
     <aside className="flex w-full flex-col justify-between border-b border-slate-200 bg-white lg:min-h-screen lg:w-64 lg:border-b-0 lg:border-r">
       <div>
              {/* Brand dengan 2 Logo */}
-        <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
-          <div className="flex items-center gap-1.5">
-            <img
-              src="/images/logo53.png"
-              alt="Logo Sekolah"
-              className="h-8 w-8 object-contain"
-            />
-            <img
-              src="/images/up.png"
-              alt="Logo UP"
-              className="h-8 w-8 object-contain"
-            />
-          </div>
-          <div>
-            <span className="block text-sm font-bold text-slate-900">Admin UP TAV</span>
-            <span className="block text-[11px] text-slate-500">Control Panel</span>
-          </div>
-        </div>
+        <div className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-4">
+  <div className="flex items-center gap-1.5">
+    <img
+      src="/images/logo53.png"
+      alt="Logo Sekolah"
+      className="h-7 w-7 object-contain"
+    />
+    <img
+      src="/images/TAV.png"
+      alt="Logo TAV"
+      className="h-7 w-7 object-contain"
+    />
+    <img
+      src="/images/up.png"
+      alt="Logo Unit Produksi"
+      className="h-7 w-7 object-contain"
+    />
+  </div>
+  <div>
+    <span className="block text-sm font-bold text-slate-900">Admin UP TAV</span>
+    <span className="block text-[11px] text-slate-500">Control Panel</span>
+  </div>
+</div>
 
         {/* Navigation */}
         <nav className="flex gap-2 overflow-x-auto p-4 lg:flex-col lg:gap-1">

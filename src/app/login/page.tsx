@@ -39,28 +39,33 @@ export default function AdminLoginPage() {
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
         <div className="mb-6 text-center">
-          <div className="mb-6 text-center">
-  <div className="mx-auto flex items-center justify-center gap-3">
+  <div className="mx-auto flex items-center justify-center gap-2.5">
     <img
       src="/images/logo53.png"
       alt="Logo Sekolah"
-      className="h-12 w-12 object-contain"
+      className="h-11 w-11 object-contain"
     />
-    <span className="h-8 w-px bg-slate-200" />
+    <span className="h-7 w-px bg-slate-200" />
+    <img
+      src="/images/TAV.png"
+      alt="Logo TAV"
+      className="h-11 w-11 object-contain"
+    />
+    <span className="h-7 w-px bg-slate-200" />
     <img
       src="/images/up.png"
-      alt="Logo Unit Produksi TAV"
-      className="h-12 w-12 object-contain"
+      alt="Logo Unit Produksi"
+      className="h-11 w-11 object-contain"
     />
   </div>
+
+  <h1 className="mt-4 text-2xl font-extrabold text-slate-900">
+    Admin Panel TAV
+  </h1>
+  <p className="mt-1 text-xs text-slate-500">
+    Masuk untuk mengelola katalog layanan dan pesanan booking
+  </p>
 </div>
-          <h1 className="mt-4 text-2xl font-extrabold text-slate-900">
-            Admin Panel TAV
-          </h1>
-          <p className="mt-1 text-xs text-slate-500">
-            Masuk untuk mengelola katalog layanan dan pesanan booking
-          </p>
-        </div>
 
         {errorMsg && (
           <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
