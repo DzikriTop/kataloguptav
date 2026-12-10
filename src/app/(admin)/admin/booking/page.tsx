@@ -36,16 +36,19 @@ export default function AdminBookingsPage() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [filterDivision, setFilterDivision] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   const fetchBookings = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
+
     try {
       const { data, error } = await supabase
         .from('bookings')
-        .select(`
+        .select(
+          `
           id,
           booking_code,
           customer_name,
@@ -59,7 +62,8 @@ export default function AdminBookingsPage() {
             name,
             division
           )
-        `)
+        `
+        )
         .order('created_at', { ascending: false });
 
       if (error) {
@@ -82,6 +86,7 @@ export default function AdminBookingsPage() {
   const handleStatusChange = async (bookingId: string, newStatus: string) => {
     setUpdatingId(bookingId);
     setErrorMsg(null);
+
     try {
       const { error } = await supabase
         .from('bookings')
@@ -103,6 +108,32 @@ export default function AdminBookingsPage() {
       setErrorMsg(err instanceof Error ? err.message : 'Terjadi kesalahan saat update status.');
     } finally {
       setUpdatingId(null);
+    }
+  };
+
+  const handleDeleteBooking = async (bookingId: string, bookingCode: string) => {
+    const yakin = window.confirm(
+      `Yakin ingin menghapus booking ${bookingCode}? Tindakan ini tidak bisa dibatalkan.`
+    );
+    if (!yakin) return;
+
+    setDeletingId(bookingId);
+    setErrorMsg(null);
+
+    try {
+      const { error } = await supabase.from('bookings').delete().eq('id', bookingId);
+
+      if (error) {
+        setErrorMsg('Gagal menghapus booking: ' + error.message);
+      } else {
+        setBookings((prev) => prev.filter((item) => item.id !== bookingId));
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Terjadi kesalahan saat menghapus booking.'
+      );
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -176,7 +207,7 @@ export default function AdminBookingsPage() {
                 <th className="px-5 py-4">Jadwal Booking</th>
                 <th className="px-5 py-4">Total Biaya</th>
                 <th className="px-5 py-4">Status Pembayaran</th>
-                <th className="px-5 py-4 text-right">Ubah Status</th>
+                <th className="px-5 py-4 text-right">Ubah Status &amp; Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -260,18 +291,29 @@ export default function AdminBookingsPage() {
                     </td>
 
                     <td className="px-5 py-4 text-right">
-                      <select
-                        disabled={updatingId === booking.id}
-                        value={booking.status}
-                        onChange={(e) => handleStatusChange(booking.id, e.target.value)}
-                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm focus:border-orange-500 focus:outline-none disabled:opacity-50"
-                      >
-                        <option value="pending">Pending (Menunggu Bayar)</option>
-                        <option value="paid">Paid (Sudah Transfer QRIS)</option>
-                        <option value="confirmed">Confirmed (Jadwal Dikunci)</option>
-                        <option value="completed">Completed (Selesai)</option>
-                        <option value="cancelled">Cancelled (Dibatalkan)</option>
-                      </select>
+                      <div className="inline-flex items-center justify-end gap-2">
+                        <select
+                          disabled={updatingId === booking.id || deletingId === booking.id}
+                          value={booking.status}
+                          onChange={(e) => handleStatusChange(booking.id, e.target.value)}
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm focus:border-orange-500 focus:outline-none disabled:opacity-50"
+                        >
+                          <option value="pending">Pending (Menunggu Bayar)</option>
+                          <option value="paid">Paid (Sudah Transfer QRIS)</option>
+                          <option value="confirmed">Confirmed (Jadwal Dikunci)</option>
+                          <option value="completed">Completed (Selesai)</option>
+                          <option value="cancelled">Cancelled (Dibatalkan)</option>
+                        </select>
+
+                        <button
+                          type="button"
+                          disabled={deletingId === booking.id || updatingId === booking.id}
+                          onClick={() => handleDeleteBooking(booking.id, booking.booking_code)}
+                          className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                        >
+                          {deletingId === booking.id ? 'Menghapus...' : 'Hapus'}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
