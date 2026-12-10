@@ -42,20 +42,17 @@ export default function AdminLoginPage() {
           <div className="mb-6 text-center">
   <div className="mx-auto flex items-center justify-center gap-3">
     <img
-      src="/images/logo-sekolah.png"
+      src="/images/logo53.png"
       alt="Logo Sekolah"
       className="h-12 w-12 object-contain"
     />
     <span className="h-8 w-px bg-slate-200" />
     <img
-      src="/images/logo-tav.png"
+      src="/images/up53.png"
       alt="Logo Unit Produksi TAV"
       className="h-12 w-12 object-contain"
     />
   </div>
-  <h1 className="mt-4 text-2xl font-extrabold text-slate-900">
-    Admin Panel TAV
-  </h1>
 </div>
           <h1 className="mt-4 text-2xl font-extrabold text-slate-900">
             Admin Panel TAV
