@@ -48,7 +48,7 @@ export default function AdminLoginPage() {
     />
     <span className="h-8 w-px bg-slate-200" />
     <img
-      src="/images/up53.png"
+      src="/images/up.png"
       alt="Logo Unit Produksi TAV"
       className="h-12 w-12 object-contain"
     />
