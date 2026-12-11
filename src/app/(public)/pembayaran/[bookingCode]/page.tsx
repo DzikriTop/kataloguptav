@@ -1,4 +1,5 @@
-// ... existing code ...
+'use client';
+
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
