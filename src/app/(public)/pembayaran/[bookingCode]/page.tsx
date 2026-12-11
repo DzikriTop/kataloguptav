@@ -1,51 +1,145 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
-import Link from 'next/link';
+import { useEffect, useState, useCallback } from 'react';
+import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import { Booking } from '@/types/database';
-import { CheckCircle2, Loader2, QrCode, MessageCircle, Copy } from 'lucide-react';
+import {
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  Loader2,
+  ArrowRight,
+  Upload,
+  Image as ImageIcon,
+} from 'lucide-react';
 
-export default function PaymentPage() {
-  const { bookingCode } = useParams<{ bookingCode: string }>();
-  const supabase = createClient();
+interface BookingDetail {
+  id: string;
+  booking_code: string;
+  customer_name: string;
+  booking_date: string;
+  time_slot: string;
+  total_price: number;
+  status: 'pending' | 'paid' | 'confirmed' | 'completed' | 'cancelled';
+  payment_proof_url?: string | null;
+  products: {
+    name: string;
+    division: string;
+  } | null;
+}
 
-  const [booking, setBooking] = useState<Booking | null>(null);
+export default function QrisUploadPaymentPage() {
+  const params = useParams();
+  const router = useRouter();
+  const bookingCode = String(params?.bookingCode || '');
+
+  const [supabase] = useState(() => createClient());
+  const [booking, setBooking] = useState<BookingDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [confirming, setConfirming] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const qrisImage = process.env.NEXT_PUBLIC_QRIS_IMAGE_PATH || '/images/qris-up-tav.png';
-  const adminWa = process.env.NEXT_PUBLIC_ADMIN_WHATSAPP || '6281234567890';
+  const qrisImagePath =
+    process.env.NEXT_PUBLIC_QRIS_IMAGE_PATH || '/images/qris-up-tav.png';
+
+  // Ambil detail pesanan dari Supabase
+  const fetchBooking = useCallback(async () => {
+    if (!bookingCode) return;
+    setLoading(true);
+    setErrorMsg(null);
+
+    const { data, error } = await supabase
+      .from('bookings')
+      .select(
+        `
+        id,
+        booking_code,
+        customer_name,
+        booking_date,
+        time_slot,
+        total_price,
+        status,
+        payment_proof_url,
+        products ( name, division )
+      `
+      )
+      .eq('booking_code', bookingCode)
+      .single();
+
+    if (error || !data) {
+      setErrorMsg('Data pesanan tidak ditemukan.');
+    } else {
+      setBooking(data as unknown as BookingDetail);
+    }
+    setLoading(false);
+  }, [bookingCode, supabase]);
 
   useEffect(() => {
-    const fetchBooking = async () => {
-      const { data } = await supabase
-        .from('bookings')
-        .select('*, products(name, division, duration_info)')
-        .eq('booking_code', bookingCode)
-        .single();
+    fetchBooking();
+  }, [fetchBooking]);
 
-      if (data) setBooking(data as unknown as Booking);
-      setLoading(false);
-    };
+  // Upload bukti transfer QRIS ke Supabase Storage lalu simpan URL-nya ke tabel bookings
+  const handleUploadProof = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !booking) return;
 
-    if (bookingCode) fetchBooking();
-  }, [bookingCode]);
-
-  const handleConfirmPayment = async () => {
-    if (!booking) return;
-    setConfirming(true);
-
-    const { error } = await supabase
-      .from('bookings')
-      .update({ status: 'paid', updated_at: new Date().toISOString() })
-      .eq('id', booking.id);
-
-    if (!error) {
-      setBooking({ ...booking, status: 'paid' });
+    // Validasi tipe dan ukuran file (maksimal 5 MB)
+    if (!file.type.startsWith('image/')) {
+      setErrorMsg('File harus berupa gambar (JPG, PNG, atau WEBP).');
+      return;
     }
-    setConfirming(false);
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMsg('Ukuran gambar maksimal 5 MB.');
+      return;
+    }
+
+    setUploading(true);
+    setErrorMsg(null);
+
+    try {
+      const fileExt = file.name.split('.').pop() || 'png';
+      const filePath = `${booking.booking_code}-${Date.now()}.${fileExt}`;
+
+      // 1. Unggah gambar ke bucket 'payment-proofs'
+      const { error: uploadError } = await supabase.storage
+        .from('payment-proofs')
+        .upload(filePath, file, { upsert: true });
+
+      if (uploadError) {
+        throw new Error('Gagal mengunggah bukti bayar: ' + uploadError.message);
+      }
+
+      // 2. Ambil public URL bukti transfer
+      const { data: publicUrlData } = supabase.storage
+        .from('payment-proofs')
+        .getPublicUrl(filePath);
+
+      const proofUrl = publicUrlData.publicUrl;
+
+      // 3. Simpan URL bukti ke database (status tetap atau diperbarui tanpa perlu admin)
+      const { error: updateError } = await supabase
+        .from('bookings')
+        .update({
+          payment_proof_url: proofUrl,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', booking.id);
+
+      if (updateError) {
+        throw new Error('Gagal menyimpan data bukti bayar: ' + updateError.message);
+      }
+
+      // 4. Update state lokal sehingga tombol Next langsung terbuka
+      setBooking((prev) =>
+        prev ? { ...prev, payment_proof_url: proofUrl } : prev
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Terjadi kesalahan saat mengunggah bukti.'
+      );
+    } finally {
+      setUploading(false);
+    }
   };
 
   if (loading) {
@@ -58,116 +152,159 @@ export default function PaymentPage() {
 
   if (!booking) {
     return (
-      <div className="mx-auto max-w-xl px-4 py-20 text-center">
-        <h2 className="text-xl font-bold">Kode Booking Tidak Ditemukan</h2>
+      <div className="mx-auto max-w-md px-4 py-16 text-center text-sm text-rose-600">
+        {errorMsg || 'Booking tidak ditemukan.'}
       </div>
     );
   }
 
-  const waMessage = encodeURIComponent(
-    `Halo Admin Unit Produksi TAV, saya ingin mengonfirmasi pembayaran booking:\n` +
-    `• Kode: ${booking.booking_code}\n` +
-    `• Nama: ${booking.customer_name}\n` +
-    `• Layanan: ${booking.products?.name}\n` +
-    `• Jadwal: ${booking.booking_date} (${booking.time_slot})\n` +
-    `• Total: Rp ${Number(booking.total_price).toLocaleString('id-ID')}`
-  );
+  // Tombol Next hanya terbuka jika bukti bayar sudah diunggah atau status sudah paid/confirmed
+  const hasUploadedProof = Boolean(booking.payment_proof_url);
+  const isVerifiedStatus =
+    booking.status === 'paid' ||
+    booking.status === 'confirmed' ||
+    booking.status === 'completed';
+  const canProceed = hasUploadedProof || isVerifiedStatus;
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="text-center">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-1 text-xs font-bold text-orange-600">
-            <QrCode className="h-3.5 w-3.5" />
-            Pembayaran QRIS
-          </span>
-          <h1 className="mt-3 text-2xl font-extrabold text-slate-900">
-            Selesaikan Pembayaran Anda
-          </h1>
-          <div className="mt-2 inline-flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-1.5 font-mono text-sm font-bold text-slate-800">
-            {booking.booking_code}
-            <button
-              onClick={() => navigator.clipboard.writeText(booking.booking_code)}
-              title="Salin Kode"
-              className="text-slate-500 hover:text-orange-600"
-            >
-              <Copy className="h-3.5 w-3.5" />
-            </button>
+    <div className="mx-auto max-w-lg px-4 py-12">
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+          <div>
+            <h1 className="text-lg font-bold text-slate-900">Pembayaran QRIS</h1>
+            <p className="text-xs text-slate-500">Kode: {booking.booking_code}</p>
           </div>
+
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+              canProceed
+                ? 'bg-emerald-50 text-emerald-700'
+                : 'bg-amber-50 text-amber-700'
+            }`}
+          >
+            {canProceed ? (
+              <>
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Bukti Terunggah
+              </>
+            ) : (
+              <>
+                <Clock className="h-3.5 w-3.5" />
+                Wajib Upload Bukti
+              </>
+            )}
+          </span>
         </div>
 
-        {/* Ringkasan Pesanan */}
-        <div className="mt-6 rounded-xl bg-slate-50 p-4 text-sm">
-          <div className="flex justify-between py-1">
-            <span className="text-slate-500">Pemesan</span>
-            <span className="font-semibold text-slate-900">{booking.customer_name}</span>
-          </div>
+        {/* Ringkasan Tagihan */}
+        <div className="mt-5 rounded-xl bg-slate-50 p-4 text-sm">
           <div className="flex justify-between py-1">
             <span className="text-slate-500">Layanan</span>
             <span className="font-semibold text-slate-900">{booking.products?.name}</span>
           </div>
           <div className="flex justify-between py-1">
-            <span className="text-slate-500">Jadwal</span>
-            <span className="font-semibold text-slate-900">
-              {booking.booking_date} • {booking.time_slot}
-            </span>
+            <span className="text-slate-500">Pemesan</span>
+            <span className="font-medium text-slate-800">{booking.customer_name}</span>
           </div>
-          <div className="mt-2 flex justify-between border-t border-slate-200 pt-2 text-base font-extrabold">
-            <span>Total Tagihan</span>
-            <span className="text-orange-600">
+          <div className="mt-2 flex justify-between border-t border-slate-200 pt-2 text-base">
+            <span className="font-semibold text-slate-700">Total Transfer</span>
+            <span className="font-extrabold text-orange-600">
               Rp {Number(booking.total_price).toLocaleString('id-ID')}
             </span>
           </div>
         </div>
 
-        {/* QRIS Box */}
-        <div className="mt-6 flex flex-col items-center rounded-xl border border-slate-200 p-6 text-center">
-          <img
-            src={qrisImage}
-            alt="QRIS Unit Produksi TAV"
-            className="h-60 w-60 rounded-lg border border-slate-100 object-contain"
-          />
-          <p className="mt-3 text-xs text-slate-500">
-            Scan kode QRIS di atas menggunakan aplikasi M-Banking atau E-Wallet (GoPay, OVO, DANA, ShopeePay).
+        {/* Gambar QRIS Statis */}
+        <div className="mt-6 text-center">
+          <p className="text-xs text-slate-600">
+            Scan kode QRIS di bawah ini sesuai nominal tagihan, lalu unggah screenshot bukti
+            pembayaran untuk membuka tombol lanjut.
           </p>
+
+          <div className="mx-auto mt-4 flex h-60 w-60 items-center justify-center rounded-xl border border-slate-200 bg-white p-3">
+            <img
+              src={qrisImagePath}
+              alt="QRIS Unit Produksi TAV"
+              className="h-full w-full object-contain"
+            />
+          </div>
         </div>
 
-        {/* Status & Tombol Konfirmasi */}
-        <div className="mt-6 space-y-3">
-          {booking.status === 'pending' ? (
-            <button
-              onClick={handleConfirmPayment}
-              disabled={confirming}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-orange-600/20 transition hover:bg-orange-700"
-            >
-              {confirming ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+        {/* Form Wajib Upload Bukti Transfer */}
+        <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4">
+          <label className="block text-xs font-bold text-slate-800">
+            Unggah Bukti Transfer QRIS <span className="text-rose-600">*</span>
+          </label>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            Format JPG/PNG/WEBP (maks. 5 MB). Tombol Lanjut otomatis aktif setelah upload berhasil.
+          </p>
+
+          <div className="mt-3 flex flex-col gap-3">
+            <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-orange-200 bg-white px-4 py-2.5 text-xs font-semibold text-orange-700 shadow-sm transition hover:bg-orange-50">
+              {uploading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Mengunggah Bukti...
+                </>
               ) : (
-                <CheckCircle2 className="h-4 w-4" />
+                <>
+                  <Upload className="h-4 w-4" />
+                  {hasUploadedProof ? 'Ganti Foto Bukti Transfer' : 'Pilih Foto Bukti Transfer'}
+                </>
               )}
-              Saya Sudah Transfer / Bayar QRIS
-            </button>
-          ) : (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center text-sm font-semibold text-emerald-800">
-              Status Pembayaran: <span className="uppercase">{booking.status}</span> — Terima kasih!
-            </div>
-          )}
+              <input
+                type="file"
+                accept="image/*"
+                disabled={uploading}
+                onChange={handleUploadProof}
+                className="hidden"
+              />
+            </label>
 
-          <a
-            href={`https://wa.me/${adminWa}?text=${waMessage}`}
-            target="_blank"
-            rel="noreferrer"
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-600 bg-white py-3 text-sm font-bold text-emerald-700 transition hover:bg-emerald-50"
-          >
-            <MessageCircle className="h-4 w-4" />
-            Kirim Bukti Pembayaran via WhatsApp Admin
-          </a>
-
-          <div className="pt-2 text-center">
-            <Link href="/" className="text-xs font-medium text-slate-500 hover:text-orange-600">
-              Kembali ke Halaman Utama
-            </Link>
+            {booking.payment_proof_url && (
+              <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-xs text-emerald-800">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <ImageIcon className="h-4 w-4 text-emerald-600" />
+                  Bukti transfer berhasil diterima
+                </span>
+                <a
+                  href={booking.payment_proof_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-semibold underline hover:text-emerald-950"
+                >
+                  Lihat Foto
+                </a>
+              </div>
+            )}
           </div>
+        </div>
+
+        {errorMsg && (
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {/* Tombol Next Terkunci Sebelum Bukti Diupload */}
+        <div className="mt-6">
+          <button
+            type="button"
+            disabled={!canProceed || uploading}
+            onClick={() => router.push('/')}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-orange-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+          >
+            {canProceed ? (
+              <>
+                Lanjut &amp; Selesaikan Pesanan
+                <ArrowRight className="h-4 w-4" />
+              </>
+            ) : (
+              'Unggah Bukti Bayar Terlebih Dahulu'
+            )}
+          </button>
         </div>
       </div>
     </div>
