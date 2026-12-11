@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { X, Loader2 } from 'lucide-react';
+import { X, Loader2, Upload, Image as ImageIcon } from 'lucide-react';
 
 // Struktur data produk atau jasa yang dikelola oleh admin
 export interface AdminProductItem {
@@ -53,6 +53,8 @@ export default function ProductFormModal({
   const [priceInternal, setPriceInternal] = useState('');
   const [pricePublic, setPricePublic] = useState('');
   const [imageUrl, setImageUrl] = useState('');
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string>('');
   const [isAvailable, setIsAvailable] = useState(true);
 
   // State proses simpan dan pesan error
@@ -97,6 +99,8 @@ export default function ProductFormModal({
         )
       );
       setImageUrl(activeItem.image_url || '');
+      setImageFile(null);
+      setImagePreview(activeItem.image_url || '');
       setIsAvailable(activeItem.is_available ?? true);
     } else {
       // Reset ke nilai default untuk tambah item baru
@@ -108,10 +112,52 @@ export default function ProductFormModal({
       setPriceInternal('');
       setPricePublic('');
       setImageUrl('');
+      setImageFile(null);
+      setImagePreview('');
       setIsAvailable(true);
       setErrorMsg(null);
     }
   }, [activeItem, isOpen]);
+
+  // Menangani pemilihan file gambar dari perangkat pengguna
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setErrorMsg('File harus berupa gambar (JPG, PNG, atau WebP).');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMsg('Ukuran gambar maksimal 5 MB.');
+      return;
+    }
+
+    setErrorMsg(null);
+    setImageFile(file);
+    setImagePreview(URL.createObjectURL(file));
+  };
+
+  // Mengunggah file gambar ke bucket Supabase Storage dan mengembalikan public URL
+  const uploadProductImage = async (file: File): Promise<string> => {
+    const fileExt = file.name.split('.').pop() || 'png';
+    const fileName = `product-${Date.now()}-${Math.floor(100 + Math.random() * 900)}.${fileExt}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from('product-images')
+      .upload(fileName, file, { upsert: true });
+
+    if (uploadError) {
+      throw new Error('Gagal mengunggah foto produk: ' + uploadError.message);
+    }
+
+    const { data } = supabase.storage
+      .from('product-images')
+      .getPublicUrl(fileName);
+
+    return data.publicUrl;
+  };
 
   // Jangan render apapun jika modal sedang tertutup
   if (!isOpen) return null;
@@ -143,6 +189,12 @@ export default function ProductFormModal({
       const parsedInternal = Number(priceInternal) || 0;
       const parsedPublic = Number(pricePublic) || parsedInternal;
 
+      // Unggah file baru jika user memilih file gambar dari perangkat
+      let finalImageUrl = imageUrl.trim() || null;
+      if (imageFile) {
+        finalImageUrl = await uploadProductImage(imageFile);
+      }
+
       const payload = {
         name: name.trim(),
         division,
@@ -152,7 +204,7 @@ export default function ProductFormModal({
         price: parsedInternal,
         price_internal: parsedInternal,
         price_public: parsedPublic,
-        image_url: imageUrl.trim() || null,
+        image_url: finalImageUrl,
         is_available: isAvailable,
       };
 
@@ -341,23 +393,42 @@ export default function ProductFormModal({
                 placeholder="15000"
                 value={pricePublic}
                 onChange={(e) => setPricePublic(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-orange-500 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          {/* URL Gambar */}
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              URL Gambar Produk / Layanan (Opsional)
-            </label>
-            <input
-              type="text"
-              placeholder="/images/nama-gambar.jpg atau https://..."
-              value={imageUrl}
-              onChange={(e) => setImageUrl(e.target.value)}
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-orange-500 focus:outline-none"
             />
+          </div>
+          </div>
+
+          {/* Upload File Foto Produk / Layanan */}
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Foto Produk / Layanan
+            </label>
+            <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-4 text-center transition hover:border-orange-500 hover:bg-orange-50/40">
+              {imagePreview ? (
+                <div className="w-full space-y-2">
+                  <img
+                    src={imagePreview}
+                    alt="Pratinjau foto"
+                    className="mx-auto h-32 w-auto rounded-lg object-cover shadow-2xs"
+                  />
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-600">
+                    <ImageIcon className="h-3.5 w-3.5" />
+                    Klik untuk ganti file gambar (JPG/PNG/WebP)
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                  <Upload className="h-4 w-4 text-orange-600" />
+                  <span>Pilih file gambar (JPG/PNG/WebP, maks. 5 MB)</span>
+                </div>
+              )}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+            </label>
           </div>
 
           {/* Deskripsi */}
