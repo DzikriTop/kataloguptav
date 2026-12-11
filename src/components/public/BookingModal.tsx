@@ -128,8 +128,28 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
   // Batas minimal tanggal hari ini (YYYY-MM-DD)
   const todayStr = new Date().toISOString().split('T')[0];
 
+  // Helper pembersih input agar Nama hanya huruf alfabet & spasi, dan No WA hanya angka 0-9
+  const sanitizeAlphaOnly = (raw: string) =>
+    raw.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ' -]/g, '');
+
+  const sanitizeDigitsOnly = (raw: string) =>
+    raw.replace(/[^0-9]/g, '');
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const cleanName = sanitizeAlphaOnly(customerName).trim();
+    const cleanPhone = sanitizeDigitsOnly(customerPhone).trim();
+
+    if (!cleanName) {
+      setErrorMsg('Nama hanya boleh berisi huruf alfabet.');
+      return;
+    }
+
+    if (!cleanPhone) {
+      setErrorMsg('Nomor WhatsApp hanya boleh berisi angka (0-9) tanpa simbol.');
+      return;
+    }
 
     if (isPhotobooth && isHolidayDate) {
       setErrorMsg('Hari Sabtu & Minggu adalah hari libur sekolah. Pilih hari Senin–Jumat.');
@@ -157,9 +177,9 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
       const { error } = await supabase.from('bookings').insert({
         booking_code: bookingCode,
         product_id: product.id,
-        customer_name: customerName.trim(),
+        customer_name: cleanName,
         customer_type: customerType,
-        customer_phone: customerPhone.trim(),
+        customer_phone: cleanPhone,
         booking_date: bookingDate,
         time_slot: formattedSlot,
         total_price: totalPrice,
@@ -256,9 +276,20 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
               <input
                 type="text"
                 required
-                placeholder={isMerchProduct || isPhotobooth ? 'Misal: Budi (XI TAV 1)' : 'Nama Pemesan / Instansi'}
+                pattern="[A-Za-zÀ-ÖØ-öø-ÿ' -]+"
+                title="Nama hanya boleh berisi huruf alfabet"
+                placeholder={isMerchProduct || isPhotobooth ? 'Nama..' : 'Nama Pemesan / Instansi'}
                 value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
+                onBeforeInput={(e) => {
+                  const nativeEvent = e.nativeEvent as InputEvent;
+                  if (nativeEvent.data && /[^A-Za-zÀ-ÖØ-öø-ÿ' -]/.test(nativeEvent.data)) {
+                    e.preventDefault();
+                  }
+                }}
+                onChange={(e) => {
+                  // Hanya izinkan huruf alfabet, spasi, apostrof, dan tanda hubung
+                  setCustomerName(sanitizeAlphaOnly(e.target.value));
+                }}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
               />
             </div>
@@ -268,11 +299,23 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
                 Nomor WhatsApp
               </label>
               <input
-                type="tel"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]+"
+                title="Nomor telepon hanya boleh berisi angka (0-9)"
                 required
-                placeholder="08xxxxxxxxxx"
+                placeholder="081234567890"
                 value={customerPhone}
-                onChange={(e) => setCustomerPhone(e.target.value)}
+                onBeforeInput={(e) => {
+                  const nativeEvent = e.nativeEvent as InputEvent;
+                  if (nativeEvent.data && /[^0-9]/.test(nativeEvent.data)) {
+                    e.preventDefault();
+                  }
+                }}
+                onChange={(e) => {
+                  // Hanya izinkan angka 0-9 tanpa simbol, spasi, atau huruf
+                  setCustomerPhone(sanitizeDigitsOnly(e.target.value));
+                }}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
               />
             </div>
