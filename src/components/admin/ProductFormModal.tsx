@@ -1,14 +1,16 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { X, Loader2 } from 'lucide-react';
 
+// Struktur data produk atau jasa yang dikelola oleh admin
 export interface AdminProductItem {
   id?: string;
   name: string;
   slug?: string;
   division: string;
+  item_category?: 'produk' | 'jasa' | string | null;
   pricing_unit?: 'paket' | 'strip' | 'unit' | 'pcs' | string | null;
   description?: string | null;
   price_internal: number;
@@ -17,6 +19,7 @@ export interface AdminProductItem {
   is_available?: boolean;
 }
 
+// Props untuk komponen modal form tambah/edit produk
 interface ProductFormModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -24,31 +27,50 @@ interface ProductFormModalProps {
   initialData?: AdminProductItem | null;
 }
 
+// Komponen utama modal form tambah & edit produk/jasa di halaman admin
 export default function ProductFormModal({
   isOpen,
   onClose,
   onSaved,
   initialData,
 }: ProductFormModalProps) {
+  // Inisialisasi client Supabase sisi browser
   const [supabase] = useState(() => createClient());
 
+  // State input form
   const [name, setName] = useState('');
   const [division, setDivision] = useState('Dokumentasi');
+  const [itemCategory, setItemCategory] = useState<'produk' | 'jasa'>('jasa');
   const [pricingUnit, setPricingUnit] = useState('paket');
   const [description, setDescription] = useState('');
   const [priceInternal, setPriceInternal] = useState('');
   const [pricePublic, setPricePublic] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [isAvailable, setIsAvailable] = useState(true);
+
+  // State proses simpan dan pesan error
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Sinkronisasi nilai awal form setiap kali modal dibuka atau data edit berubah
   useEffect(() => {
     if (initialData) {
       setName(initialData.name || '');
-      setDivision(initialData.division || 'Dokumentasi');
+      const divName = initialData.division || 'Dokumentasi';
+      setDivision(divName);
+
+      // Tentukan kategori produk vs jasa berdasarkan nilai tersimpan atau nama divisi
+      const inferredCategory: 'produk' | 'jasa' =
+        initialData.item_category === 'produk' ||
+        initialData.item_category === 'jasa'
+          ? initialData.item_category
+          : divName.toLowerCase() === 'produk'
+            ? 'produk'
+            : 'jasa';
+
+      setItemCategory(inferredCategory);
       setPricingUnit(
-        initialData.pricing_unit || (initialData.division === 'Produk' ? 'pcs' : 'paket')
+        initialData.pricing_unit || (inferredCategory === 'produk' ? 'pcs' : 'paket')
       );
       setDescription(initialData.description || '');
       setPriceInternal(String(initialData.price_internal ?? ''));
@@ -56,8 +78,10 @@ export default function ProductFormModal({
       setImageUrl(initialData.image_url || '');
       setIsAvailable(initialData.is_available ?? true);
     } else {
+      // Reset ke nilai default untuk tambah item baru
       setName('');
       setDivision('Dokumentasi');
+      setItemCategory('jasa');
       setPricingUnit('paket');
       setDescription('');
       setPriceInternal('');
@@ -68,19 +92,29 @@ export default function ProductFormModal({
     setErrorMsg(null);
   }, [initialData, isOpen]);
 
+  // Jangan render apapun jika modal sedang tertutup
   if (!isOpen) return null;
 
-  const generateSlug = (text: string) =>
-    text
+  // Membuat slug unik dari nama produk/jasa
+  const generateSlug = (text: string) => {
+    const baseSlug = text
       .toLowerCase()
       .trim()
       .replace(/[^a-z0-9\s-]/g, '')
-      .replace(/\s+/g, '-') +
-    '-' +
-    Math.floor(100 + Math.random() * 900);
+      .replace(/\s+/g, '-');
+    const suffix = Math.floor(100 + Math.random() * 900);
+    return `${baseSlug || 'item'}-${suffix}`;
+  };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  // Menyimpan data produk atau jasa baru/perubahan ke Supabase
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+
+    if (!name.trim()) {
+      setErrorMsg('Nama produk atau layanan wajib diisi.');
+      return;
+    }
+
     setSaving(true);
     setErrorMsg(null);
 
@@ -88,6 +122,7 @@ export default function ProductFormModal({
       const payload = {
         name: name.trim(),
         division,
+        item_category: itemCategory,
         pricing_unit: pricingUnit,
         description: description.trim() || null,
         price_internal: Number(priceInternal) || 0,
@@ -101,19 +136,27 @@ export default function ProductFormModal({
           .from('products')
           .update(payload)
           .eq('id', initialData.id);
-        if (error) throw new Error(error.message);
+
+        if (error) {
+          throw new Error(error.message);
+        }
       } else {
         const { error } = await supabase.from('products').insert({
           ...payload,
           slug: generateSlug(name),
         });
-        if (error) throw new Error(error.message);
+
+        if (error) {
+          throw new Error(error.message);
+        }
       }
 
       onSaved();
       onClose();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan data produk/jasa.');
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menyimpan data produk/jasa.'
+      );
     } finally {
       setSaving(false);
     }
@@ -121,37 +164,73 @@ export default function ProductFormModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+        {/* Header Modal */}
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-          <h2 className="text-base font-bold text-slate-900">
-            {initialData?.id ? 'Edit Layanan / Produk' : 'Tambah Layanan / Produk Baru'}
-          </h2>
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-orange-600">
+              Katalog Unit Produksi TAV
+            </span>
+            <h2 className="text-lg font-bold text-slate-900">
+              {initialData?.id ? 'Edit Produk / Jasa' : 'Tambah Produk / Jasa Baru'}
+            </h2>
+          </div>
+
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            aria-label="Tutup modal"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
+        {/* Form Input */}
         <form onSubmit={handleSubmit} className="mt-4 space-y-4 text-sm">
+          {/* Nama Produk / Jasa */}
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Nama Layanan atau Produk
+              Nama Produk / Layanan <span className="text-rose-600">*</span>
             </label>
             <input
               type="text"
               required
-              placeholder="Misal: Photobooth Wisuda / Ganci Akrilik / Cuci AC"
+              placeholder="Contoh: Photobooth 1 Strip / Ganci Akrilik / Sewa Sound"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-orange-500 focus:outline-none"
             />
           </div>
 
-          {/* Pilihan Divisi & Jenis Satuan */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {/* Pilihan Kategori Produk vs Jasa, Divisi & Jenis Satuan */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Kategori (Produk / Jasa)
+              </label>
+              <select
+                value={itemCategory}
+                onChange={(e) => {
+                  const nextCat = e.target.value as 'produk' | 'jasa';
+                  setItemCategory(nextCat);
+                  if (nextCat === 'produk') {
+                    setDivision('Produk');
+                    setPricingUnit('pcs');
+                  } else {
+                    if (division === 'Produk') {
+                      setDivision('Dokumentasi');
+                    }
+                    setPricingUnit('paket');
+                  }
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-orange-500 focus:outline-none"
+              >
+                <option value="jasa">Jasa / Sewa Layanan</option>
+                <option value="produk">Produk / Barang Fisik</option>
+              </select>
+            </div>
+
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
                 Divisi
@@ -161,7 +240,13 @@ export default function ProductFormModal({
                 onChange={(e) => {
                   const nextDiv = e.target.value;
                   setDivision(nextDiv);
-                  setPricingUnit(nextDiv === 'Produk' ? 'pcs' : 'paket');
+                  if (nextDiv === 'Produk') {
+                    setItemCategory('produk');
+                    setPricingUnit('pcs');
+                  } else if (itemCategory === 'produk') {
+                    setItemCategory('jasa');
+                    setPricingUnit('paket');
+                  }
                 }}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-orange-500 focus:outline-none"
               >
@@ -202,7 +287,7 @@ export default function ProductFormModal({
                 placeholder="12000"
                 value={priceInternal}
                 onChange={(e) => setPriceInternal(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-orange-500 focus:outline-none"
               />
             </div>
 
@@ -217,11 +302,12 @@ export default function ProductFormModal({
                 placeholder="15000"
                 value={pricePublic}
                 onChange={(e) => setPricePublic(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-orange-500 focus:outline-none"
               />
             </div>
           </div>
 
+          {/* URL Gambar */}
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
               URL Gambar Produk / Layanan (Opsional)
@@ -231,10 +317,11 @@ export default function ProductFormModal({
               placeholder="/images/nama-gambar.jpg atau https://..."
               value={imageUrl}
               onChange={(e) => setImageUrl(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-orange-500 focus:outline-none"
             />
           </div>
 
+          {/* Deskripsi */}
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
               Deskripsi Singkat
@@ -244,10 +331,11 @@ export default function ProductFormModal({
               placeholder="Jelaskan spesifikasi, fasilitas yang didapat, atau ketentuan pesanan..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-orange-500 focus:outline-none"
             />
           </div>
 
+          {/* Status Ketersediaan */}
           <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
             <input
               type="checkbox"
@@ -258,10 +346,14 @@ export default function ProductFormModal({
             Tersedia untuk dipesan (Aktif di katalog)
           </label>
 
+          {/* Pesan Error */}
           {errorMsg && (
-            <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">{errorMsg}</p>
+            <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">
+              {errorMsg}
+            </p>
           )}
 
+          {/* Tombol Aksi */}
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
             <button
               type="button"
