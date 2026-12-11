@@ -7,9 +7,8 @@ import { Product } from '@/types/database';
 import { X, Calendar, Clock, Loader2 } from 'lucide-react';
 
 const TIME_SLOTS = [
-  '07:30 - 11:30 (Sesi Pagi)',
-  '12:30 - 16:30 (Sesi Siang)',
-  '08:00 - 16:00 (Full Day)',
+  '08:00 - 11:30 (Sesi Pagi)',
+  '12:30 - 14:00 (Sesi Siang)',
   'Fleksibel / Sesuai Kesepakatan',
 ];
 
