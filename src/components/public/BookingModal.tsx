@@ -34,10 +34,13 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
     unitFromDb === 'pcs' || product.division.toLowerCase() === 'produk';
   const productNameLower = product.name.toLowerCase();
 
+  // Deteksi khusus layanan Photobooth (studio tetap di sekolah)
+  const isPhotobooth = productNameLower.includes('photobooth');
+
   // Deteksi layanan jasa yang dihitung per kuantitas (dari kolom pricing_unit atau nama produk)
   const isPhotoboothStrip =
     unitFromDb === 'strip' ||
-    productNameLower.includes('photobooth') ||
+    isPhotobooth ||
     productNameLower.includes('strip');
   const isPerUnitService =
     !isMerchProduct &&
@@ -57,10 +60,17 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
   const [customerType, setCustomerType] = useState<'Internal Sekolah' | 'Umum'>('Internal Sekolah');
   const [customerPhone, setCustomerPhone] = useState('');
   const [bookingDate, setBookingDate] = useState('');
+  const [isHolidayDate, setIsHolidayDate] = useState(false);
   const [timeSlot, setTimeSlot] = useState(
-    isMerchProduct ? 'Istirahat 1 (09.30 - 10.00)' : 'Pagi (08.00 - 12.00)'
+    isPhotobooth
+      ? 'Sesi Pagi (08.00 - 10.00)'
+      : isMerchProduct
+        ? 'Istirahat 1 (09.30 - 10.00)'
+        : 'Pagi (08.00 - 12.00)'
   );
   const [quantity, setQuantity] = useState(1);
+  const [paymentMethod, setPaymentMethod] = useState<'qris' | 'cash'>('qris');
+  const [paymentScheme, setPaymentScheme] = useState<'full' | 'dp'>('full');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -75,24 +85,57 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
   const unitPrice =
     customerType === 'Internal Sekolah' ? internalVal : publicVal;
   const totalPrice = showQuantityInput ? unitPrice * quantity : unitPrice;
+  const payableNow = paymentScheme === 'dp' ? Math.ceil(totalPrice * 0.5) : totalPrice;
 
-  // Pilihan sesi waktu berbeda antara pengambilan produk vs jadwal jasa/sewa
-  const timeOptions = isMerchProduct
+  // Pilihan sesi waktu berbeda antara Photobooth (maks 15.00), produk, vs jadwal jasa umum
+  const timeOptions = isPhotobooth
     ? [
+        'Sesi Pagi (08.00 - 10.00)',
         'Istirahat 1 (09.30 - 10.00)',
+        'Sesi Siang (10.00 - 12.00)',
         'Istirahat 2 (12.00 - 12.45)',
-        'Pulang Sekolah (15.00 - 16.30)',
-        'Jam Kerja Umum (08.00 - 15.00)',
+        'Sesi Sore (13.00 - 15.00)',
       ]
-    : [
-        'Pagi (08.00 - 12.00)',
-        'Siang (13.00 - 17.00)',
-        'Full Day (08.00 - 17.00)',
-        'Sesuai Kesepakatan Acara',
-      ];
+    : isMerchProduct
+      ? [
+          'Istirahat 1 (09.30 - 10.00)',
+          'Istirahat 2 (12.00 - 12.45)',
+          'Pulang Sekolah (15.00 - 16.30)',
+          'Jam Kerja Umum (08.00 - 15.00)',
+        ]
+      : [
+          'Pagi (08.00 - 12.00)',
+          'Siang (13.00 - 17.00)',
+          'Full Day (08.00 - 17.00)',
+          'Sesuai Kesepakatan Acara',
+        ];
+
+  // Validasi tanggal hari sekolah (Senin - Jumat) khusus untuk Photobooth
+  const handleDateChange = (val: string) => {
+    setBookingDate(val);
+    if (!val || !isPhotobooth) {
+      setIsHolidayDate(false);
+      return;
+    }
+
+    const [year, month, day] = val.split('-').map(Number);
+    const chosenDate = new Date(year, month - 1, day);
+    const dayOfWeek = chosenDate.getDay(); // 0 = Minggu, 6 = Sabtu
+    const weekend = dayOfWeek === 0 || dayOfWeek === 6;
+    setIsHolidayDate(weekend);
+  };
+
+  // Batas minimal tanggal hari ini (YYYY-MM-DD)
+  const todayStr = new Date().toISOString().split('T')[0];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (isPhotobooth && isHolidayDate) {
+      setErrorMsg('Hari Sabtu & Minggu adalah hari libur sekolah. Pilih hari Senin–Jumat.');
+      return;
+    }
+
     setSubmitting(true);
     setErrorMsg(null);
 
@@ -100,11 +143,16 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
       const randomSuffix = Math.floor(1000 + Math.random() * 9000);
       const bookingCode = `TAV-${Date.now().toString().slice(-4)}${randomSuffix}`;
 
-      // Gabungkan keterangan metode/jumlah ke dalam time_slot atau kolom notes
       const qtyText = showQuantityInput ? ` (${quantity} ${quantityUnitLabel})` : '';
-      const formattedSlot = isMerchProduct
-        ? `Ambil: ${timeSlot}${qtyText}${notes ? ` - ${notes}` : ''}`
-        : `Layanan: ${timeSlot}${qtyText}${notes ? ` - ${notes}` : ''}`;
+      const paymentTag = isPhotobooth
+        ? ` | Bayar: ${paymentMethod.toUpperCase()} (${paymentScheme === 'dp' ? `DP 50% Rp ${payableNow.toLocaleString('id-ID')}` : 'Lunas'})`
+        : '';
+
+      const formattedSlot = isPhotobooth
+        ? `Studio TAV: ${timeSlot}${qtyText}${paymentTag}`
+        : isMerchProduct
+          ? `Ambil: ${timeSlot}${qtyText}${notes ? ` - ${notes}` : ''}`
+          : `Layanan: ${timeSlot}${qtyText}${notes ? ` - ${notes}` : ''}`;
 
       const { error } = await supabase.from('bookings').insert({
         booking_code: bookingCode,
@@ -123,7 +171,13 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
       }
 
       onClose();
-      router.push(`/pembayaran/${bookingCode}`);
+      if (isPhotobooth) {
+        router.push(
+          `/pembayaran/${bookingCode}?method=${paymentMethod}&scheme=${paymentScheme}`
+        );
+      } else {
+        router.push(`/pembayaran/${bookingCode}`);
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Gagal membuat pesanan. Silakan coba lagi.'
@@ -133,9 +187,11 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
     }
   };
 
+  if (!isOpen) return null;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
         {/* Header Modal */}
         <div className="flex items-start justify-between border-b border-slate-100 pb-4">
           <div className="flex items-center gap-2.5">
@@ -148,7 +204,11 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
             </div>
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-orange-600">
-                {isMerchProduct ? 'Pemesanan Produk / Merch' : `Booking Jasa • ${product.division}`}
+                {isPhotobooth
+                  ? 'Booking Studio Photobooth TAV'
+                  : isMerchProduct
+                    ? 'Pemesanan Produk / Merch'
+                    : `Booking Jasa • ${product.division}`}
               </span>
               <h2 className="text-base font-bold text-slate-900">{product.name}</h2>
             </div>
@@ -196,7 +256,7 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
               <input
                 type="text"
                 required
-                placeholder={isMerchProduct ? 'Misal: Budi (XI TAV 1)' : 'Nama Pemesan / Instansi'}
+                placeholder={isMerchProduct || isPhotobooth ? 'Misal: Budi (XI TAV 1)' : 'Nama Pemesan / Instansi'}
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
@@ -241,31 +301,56 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
             </div>
           )}
 
-          {/* Tanggal & Sesi Waktu (Dinamis sesuai Produk vs Jasa) */}
+          {/* Tanggal & Sesi Waktu */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
                 <Calendar className="h-3.5 w-3.5 text-orange-600" />
-                {isMerchProduct ? 'Tanggal Pengambilan' : 'Tanggal Acara / Pengerjaan'}
+                {isPhotobooth
+                  ? 'Tanggal Sesi (Hari Sekolah)'
+                  : isMerchProduct
+                    ? 'Tanggal Pengambilan'
+                    : 'Tanggal Acara / Pengerjaan'}
               </label>
               <input
                 type="date"
                 required
+                min={todayStr}
                 value={bookingDate}
-                onChange={(e) => setBookingDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
+                onChange={(e) => handleDateChange(e.target.value)}
+                className={`w-full rounded-xl border px-3 py-2 text-xs focus:outline-none ${
+                  isHolidayDate
+                    ? 'border-rose-400 bg-rose-50 text-rose-700'
+                    : 'border-slate-200 focus:border-orange-500'
+                }`}
               />
+              {isPhotobooth && (
+                <p
+                  className={`mt-1 text-[11px] font-medium ${
+                    isHolidayDate ? 'text-rose-600' : 'text-slate-500'
+                  }`}
+                >
+                  {isHolidayDate
+                    ? 'Libur (Sabtu/Minggu tidak beroperasi)'
+                    : 'Buka Senin – Jumat (Hari Sekolah)'}
+                </p>
+              )}
             </div>
 
             <div>
               <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
                 <Clock className="h-3.5 w-3.5 text-orange-600" />
-                {isMerchProduct ? 'Waktu Pengambilan' : 'Sesi Waktu Layanan'}
+                {isPhotobooth
+                  ? 'Sesi Jam (Maks. 15.00)'
+                  : isMerchProduct
+                    ? 'Waktu Pengambilan'
+                    : 'Sesi Waktu Layanan'}
               </label>
               <select
                 value={timeSlot}
+                disabled={isPhotobooth && isHolidayDate}
                 onChange={(e) => setTimeSlot(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-orange-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
               >
                 {timeOptions.map((slot) => (
                   <option key={slot} value={slot}>
@@ -276,25 +361,86 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
             </div>
           </div>
 
-          {/* Catatan Tambahan */}
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              {isMerchProduct
-                ? 'Catatan Varian / Desain / Lokasi Antar (Opsional)'
-                : 'Lokasi Acara / Keluhan Service (Opsional)'}
-            </label>
-            <input
-              type="text"
-              placeholder={
-                isMerchProduct
-                  ? 'Misal: Ganci varian A 2pcs, ambil di ruang UP'
-                  : 'Misal: Ruang Lab TAV / Aula Sekolah'
-              }
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
-            />
-          </div>
+          {/* Opsi Pembayaran Cash / QRIS & Skema DP khusus Photobooth */}
+          {isPhotobooth && (
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-slate-800">
+                  Metode Pembayaran
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { value: 'qris', label: 'QRIS (Scan)' },
+                      { value: 'cash', label: 'Cash / Tunai' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => setPaymentMethod(m.value)}
+                      className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                        paymentMethod === m.value
+                          ? 'border-orange-600 bg-orange-600 text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-slate-800">
+                  Skema Pembayaran Booking
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { value: 'full', label: 'Bayar Lunas (100%)' },
+                      { value: 'dp', label: 'DP Booking (50%)' },
+                    ] as const
+                  ).map((s) => (
+                    <button
+                      key={s.value}
+                      type="button"
+                      onClick={() => setPaymentScheme(s.value)}
+                      className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                        paymentScheme === s.value
+                          ? 'border-orange-600 bg-orange-50 text-orange-700'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Catatan Tambahan (Disembunyikan khusus untuk Photobooth) */}
+          {!isPhotobooth && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                {isMerchProduct
+                  ? 'Catatan Varian / Desain / Lokasi Antar (Opsional)'
+                  : 'Lokasi Acara / Keluhan Service (Opsional)'}
+              </label>
+              <input
+                type="text"
+                placeholder={
+                  isMerchProduct
+                    ? 'Misal: Ganci varian A 2pcs, ambil di ruang UP'
+                    : 'Misal: Ruang Lab TAV / Aula Sekolah'
+                }
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
+              />
+            </div>
+          )}
 
           {errorMsg && (
             <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">{errorMsg}</p>
@@ -303,22 +449,28 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
           {/* Ringkasan Harga & Submit */}
           <div className="flex items-center justify-between border-t border-slate-100 pt-4">
             <div>
-              <span className="block text-[11px] text-slate-500">Total Biaya</span>
+              <span className="block text-[11px] text-slate-500">
+                {isPhotobooth && paymentScheme === 'dp'
+                  ? `DP 50% dari Rp ${Number(totalPrice).toLocaleString('id-ID')}`
+                  : 'Total Biaya'}
+              </span>
               <span className="text-base font-extrabold text-orange-600">
-                Rp {Number(totalPrice).toLocaleString('id-ID')}
+                Rp {Number(payableNow).toLocaleString('id-ID')}
               </span>
             </div>
 
             <button
               type="submit"
-              disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-orange-700 disabled:opacity-50"
+              disabled={submitting || (isPhotobooth && isHolidayDate)}
+              className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {submitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Memproses...
                 </>
+              ) : isPhotobooth && isHolidayDate ? (
+                'Tanggal Libur'
               ) : (
                 'Lanjut Pembayaran'
               )}
