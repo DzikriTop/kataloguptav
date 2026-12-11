@@ -13,8 +13,10 @@ export interface AdminProductItem {
   item_category?: 'produk' | 'jasa' | string | null;
   pricing_unit?: 'paket' | 'strip' | 'unit' | 'pcs' | string | null;
   description?: string | null;
-  price_internal: number;
-  price_public: number;
+  price?: number;
+  duration_info?: string | null;
+  price_internal?: number;
+  price_public?: number;
   image_url?: string | null;
   is_available?: boolean;
 }
@@ -23,8 +25,10 @@ export interface AdminProductItem {
 interface ProductFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved?: () => void;
+  onSuccess?: () => void | Promise<void>;
   initialData?: AdminProductItem | null;
+  editingProduct?: AdminProductItem | null;
 }
 
 // Komponen utama modal form tambah & edit produk/jasa di halaman admin
@@ -32,10 +36,13 @@ export default function ProductFormModal({
   isOpen,
   onClose,
   onSaved,
+  onSuccess,
   initialData,
+  editingProduct,
 }: ProductFormModalProps) {
   // Inisialisasi client Supabase sisi browser
   const [supabase] = useState(() => createClient());
+  const activeItem = editingProduct ?? initialData ?? null;
 
   // State input form
   const [name, setName] = useState('');
@@ -54,29 +61,43 @@ export default function ProductFormModal({
 
   // Sinkronisasi nilai awal form setiap kali modal dibuka atau data edit berubah
   useEffect(() => {
-    if (initialData) {
-      setName(initialData.name || '');
-      const divName = initialData.division || 'Dokumentasi';
+    if (activeItem) {
+      setName(activeItem.name || '');
+      const divName = activeItem.division || 'Dokumentasi';
       setDivision(divName);
 
       // Tentukan kategori produk vs jasa berdasarkan nilai tersimpan atau nama divisi
       const inferredCategory: 'produk' | 'jasa' =
-        initialData.item_category === 'produk' ||
-        initialData.item_category === 'jasa'
-          ? initialData.item_category
+        activeItem.item_category === 'produk' ||
+        activeItem.item_category === 'jasa'
+          ? activeItem.item_category
           : divName.toLowerCase() === 'produk'
             ? 'produk'
             : 'jasa';
 
       setItemCategory(inferredCategory);
       setPricingUnit(
-        initialData.pricing_unit || (inferredCategory === 'produk' ? 'pcs' : 'paket')
+        activeItem.pricing_unit || (inferredCategory === 'produk' ? 'pcs' : 'paket')
       );
-      setDescription(initialData.description || '');
-      setPriceInternal(String(initialData.price_internal ?? ''));
-      setPricePublic(String(initialData.price_public ?? ''));
-      setImageUrl(initialData.image_url || '');
-      setIsAvailable(initialData.is_available ?? true);
+      setDescription(activeItem.description || '');
+
+      const fallbackPrice = Number(activeItem.price ?? 0);
+      setPriceInternal(
+        String(
+          activeItem.price_internal !== undefined
+            ? activeItem.price_internal
+            : fallbackPrice
+        )
+      );
+      setPricePublic(
+        String(
+          activeItem.price_public !== undefined
+            ? activeItem.price_public
+            : fallbackPrice
+        )
+      );
+      setImageUrl(activeItem.image_url || '');
+      setIsAvailable(activeItem.is_available ?? true);
     } else {
       // Reset ke nilai default untuk tambah item baru
       setName('');
@@ -88,9 +109,9 @@ export default function ProductFormModal({
       setPricePublic('');
       setImageUrl('');
       setIsAvailable(true);
+      setErrorMsg(null);
     }
-    setErrorMsg(null);
-  }, [initialData, isOpen]);
+  }, [activeItem, isOpen]);
 
   // Jangan render apapun jika modal sedang tertutup
   if (!isOpen) return null;
@@ -119,23 +140,27 @@ export default function ProductFormModal({
     setErrorMsg(null);
 
     try {
+      const parsedInternal = Number(priceInternal) || 0;
+      const parsedPublic = Number(pricePublic) || parsedInternal;
+
       const payload = {
         name: name.trim(),
         division,
         item_category: itemCategory,
         pricing_unit: pricingUnit,
         description: description.trim() || null,
-        price_internal: Number(priceInternal) || 0,
-        price_public: Number(pricePublic) || 0,
+        price: parsedInternal,
+        price_internal: parsedInternal,
+        price_public: parsedPublic,
         image_url: imageUrl.trim() || null,
         is_available: isAvailable,
       };
 
-      if (initialData?.id) {
+      if (activeItem?.id) {
         const { error } = await supabase
           .from('products')
           .update(payload)
-          .eq('id', initialData.id);
+          .eq('id', activeItem.id);
 
         if (error) {
           throw new Error(error.message);
@@ -151,7 +176,8 @@ export default function ProductFormModal({
         }
       }
 
-      onSaved();
+      if (onSaved) onSaved();
+      if (onSuccess) await onSuccess();
       onClose();
     } catch (err) {
       setErrorMsg(
@@ -172,7 +198,7 @@ export default function ProductFormModal({
               Katalog Unit Produksi TAV
             </span>
             <h2 className="text-lg font-bold text-slate-900">
-              {initialData?.id ? 'Edit Produk / Jasa' : 'Tambah Produk / Jasa Baru'}
+              {activeItem?.id ? 'Edit Produk / Jasa' : 'Tambah Produk / Jasa Baru'}
             </h2>
           </div>
 

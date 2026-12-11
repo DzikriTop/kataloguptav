@@ -10,6 +10,8 @@ interface ProductInfo {
   name: string;
   division: string; // 'Dokumentasi' | 'Sound System' | 'Produk' | 'AC & CCTV'
   pricing_unit?: 'paket' | 'strip' | 'unit' | 'pcs' | string | null;
+  price?: number;
+  duration_info?: string | null;
   price_internal?: number;
   price_public?: number;
   harga_internal?: number;
@@ -63,8 +65,13 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const internalVal = Number(product.price_internal ?? product.harga_internal ?? 0);
-  const publicVal = Number(product.price_public ?? product.harga_umum ?? internalVal);
+  const basePrice = Number(product.price ?? 0);
+  const internalVal = Number(
+    product.price_internal ?? product.harga_internal ?? basePrice
+  );
+  const publicVal = Number(
+    product.price_public ?? product.harga_umum ?? internalVal
+  );
   const unitPrice =
     customerType === 'Internal Sekolah' ? internalVal : publicVal;
   const totalPrice = showQuantityInput ? unitPrice * quantity : unitPrice;
