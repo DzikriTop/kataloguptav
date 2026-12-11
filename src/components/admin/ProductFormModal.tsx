@@ -188,6 +188,45 @@ export default function ProductFormModal({
 
         {/* Form Input */}
         <form onSubmit={handleSubmit} className="mt-4 space-y-4 text-sm">
+          {/* Kategori Utama (Produk vs Jasa) */}
+          <div className="rounded-xl border border-orange-100 bg-orange-50/40 p-3">
+            <label className="mb-1.5 block text-xs font-bold text-slate-800">
+              Kategori Item (Produk atau Jasa) <span className="text-rose-600">*</span>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { value: 'jasa', label: 'Jasa / Sewa Layanan' },
+                  { value: 'produk', label: 'Produk / Merch Fisik' },
+                ] as const
+              ).map((cat) => (
+                <button
+                  key={cat.value}
+                  type="button"
+                  onClick={() => {
+                    setItemCategory(cat.value);
+                    if (cat.value === 'produk') {
+                      setDivision('Produk');
+                      setPricingUnit('pcs');
+                    } else {
+                      if (division === 'Produk') {
+                        setDivision('Dokumentasi');
+                      }
+                      setPricingUnit('paket');
+                    }
+                  }}
+                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                    itemCategory === cat.value
+                      ? 'border-orange-600 bg-orange-600 text-white shadow-2xs'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Nama Produk / Jasa */}
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -203,34 +242,8 @@ export default function ProductFormModal({
             />
           </div>
 
-          {/* Pilihan Kategori Produk vs Jasa, Divisi & Jenis Satuan */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Kategori (Produk / Jasa)
-              </label>
-              <select
-                value={itemCategory}
-                onChange={(e) => {
-                  const nextCat = e.target.value as 'produk' | 'jasa';
-                  setItemCategory(nextCat);
-                  if (nextCat === 'produk') {
-                    setDivision('Produk');
-                    setPricingUnit('pcs');
-                  } else {
-                    if (division === 'Produk') {
-                      setDivision('Dokumentasi');
-                    }
-                    setPricingUnit('paket');
-                  }
-                }}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-orange-500 focus:outline-none"
-              >
-                <option value="jasa">Jasa / Sewa Layanan</option>
-                <option value="produk">Produk / Barang Fisik</option>
-              </select>
-            </div>
-
+          {/* Divisi & Jenis Satuan */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
                 Divisi
