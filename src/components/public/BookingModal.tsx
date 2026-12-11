@@ -3,162 +3,233 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import { Product } from '@/types/database';
-import { X, Calendar, Clock, Loader2 } from 'lucide-react';
+import { Calendar, Clock, X, Loader2, Package, Wrench } from 'lucide-react';
 
-const TIME_SLOTS = [
-  '08:00 - 11:30 (Sesi Pagi)',
-  '12:30 - 14:00 (Sesi Siang)',
-  'Fleksibel / Sesuai Kesepakatan',
-];
+interface ProductInfo {
+  id: string;
+  name: string;
+  division: string; // 'Dokumentasi' | 'Sound System' | 'Produk' | 'AC & CCTV'
+  price_internal: number;
+  price_public: number;
+}
 
-export default function BookingModal({
-  product,
-  isOpen,
-  onClose,
-}: {
-  product: Product;
+interface BookingModalProps {
+  product: ProductInfo;
   isOpen: boolean;
   onClose: () => void;
-}) {
-  const router = useRouter();
-  const supabase = createClient();
+}
 
-  const [loading, setLoading] = useState(false);
+export default function BookingModal({ product, isOpen, onClose }: BookingModalProps) {
+  const router = useRouter();
+  const [supabase] = useState(() => createClient());
+
+  // Deteksi apakah divisi berupa barang/merch ('Produk') atau layanan/sewa jasa
+  const isMerchProduct = product.division.toLowerCase() === 'produk';
+
   const [customerName, setCustomerName] = useState('');
-  const [customerType, setCustomerType] = useState<'Internal Sekolah' | 'Eksternal / Umum'>('Internal Sekolah');
+  const [customerType, setCustomerType] = useState<'Internal Sekolah' | 'Umum'>('Internal Sekolah');
   const [customerPhone, setCustomerPhone] = useState('');
   const [bookingDate, setBookingDate] = useState('');
-  const [timeSlot, setTimeSlot] = useState(TIME_SLOTS[0]);
+  const [timeSlot, setTimeSlot] = useState(
+    isMerchProduct ? 'Istirahat 1 (09.30 - 10.00)' : 'Pagi (08.00 - 12.00)'
+  );
+  const [quantity, setQuantity] = useState(1);
   const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const generateBookingCode = () => {
-    const datePart = new Date().toISOString().slice(2, 10).replace(/-/g, '');
-    const randomPart = Math.floor(100 + Math.random() * 900);
-    return `TAV-${datePart}-${randomPart}`;
-  };
+  const unitPrice =
+    customerType === 'Internal Sekolah' ? product.price_internal : product.price_public;
+  const totalPrice = isMerchProduct ? unitPrice * quantity : unitPrice;
+
+  // Pilihan sesi waktu berbeda antara pengambilan produk vs jadwal jasa/sewa
+  const timeOptions = isMerchProduct
+    ? [
+        'Istirahat 1 (09.30 - 10.00)',
+        'Istirahat 2 (12.00 - 12.45)',
+        'Pulang Sekolah (15.00 - 16.30)',
+        'Jam Kerja Umum (08.00 - 15.00)',
+      ]
+    : [
+        'Pagi (08.00 - 12.00)',
+        'Siang (13.00 - 17.00)',
+        'Full Day (08.00 - 17.00)',
+        'Sesuai Kesepakatan Acara',
+      ];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
+    setSubmitting(true);
+    setErrorMsg(null);
 
-    const bookingCode = generateBookingCode();
+    try {
+      const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+      const bookingCode = `TAV-${Date.now().toString().slice(-4)}${randomSuffix}`;
 
-    const { error } = await supabase.from('bookings').insert({
-      booking_code: bookingCode,
-      product_id: product.id,
-      customer_name: customerName,
-      customer_type: customerType,
-      customer_phone: customerPhone,
-      booking_date: bookingDate,
-      time_slot: timeSlot,
-      notes,
-      total_price: product.price,
-      status: 'pending',
-    });
+      // Gabungkan keterangan metode/jumlah ke dalam time_slot atau kolom notes
+      const formattedSlot = isMerchProduct
+        ? `Ambil: ${timeSlot} (${quantity} pcs)${notes ? ` - ${notes}` : ''}`
+        : `Layanan: ${timeSlot}${notes ? ` - ${notes}` : ''}`;
 
-    setLoading(false);
+      const { error } = await supabase.from('bookings').insert({
+        booking_code: bookingCode,
+        product_id: product.id,
+        customer_name: customerName.trim(),
+        customer_type: customerType,
+        customer_phone: customerPhone.trim(),
+        booking_date: bookingDate,
+        time_slot: formattedSlot,
+        total_price: totalPrice,
+        status: 'pending',
+      });
 
-    if (error) {
-      alert('Terjadi kesalahan saat membuat pesanan: ' + error.message);
-      return;
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      onClose();
+      router.push(`/pembayaran/${bookingCode}`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal membuat pesanan. Silakan coba lagi.'
+      );
+    } finally {
+      setSubmitting(false);
     }
-
-    router.push(`/pembayaran/${bookingCode}`);
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
-      <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
-        <button
-          onClick={onClose}
-          className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-        >
-          <X className="h-5 w-5" />
-        </button>
-
-        <span className="inline-block rounded bg-orange-50 px-2.5 py-1 text-xs font-bold text-orange-600">
-          Form Pemesanan
-        </span>
-        <h2 className="mt-2 text-xl font-bold text-slate-900">{product.name}</h2>
-        <p className="text-sm font-semibold text-orange-600">
-          Total: Rp {Number(product.price).toLocaleString('id-ID')}
-        </p>
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Nama Lengkap Pemesan / Instansi *
-            </label>
-            <input
-              type="text"
-              required
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              placeholder="Contoh: Budi Santoso / OSIS SMA"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
-            />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+        {/* Header Modal */}
+        <div className="flex items-start justify-between border-b border-slate-100 pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
+              {isMerchProduct ? (
+                <Package className="h-5 w-5" />
+              ) : (
+                <Wrench className="h-5 w-5" />
+              )}
+            </div>
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-orange-600">
+                {isMerchProduct ? 'Pemesanan Produk / Merch' : `Booking Jasa • ${product.division}`}
+              </span>
+              <h2 className="text-base font-bold text-slate-900">{product.name}</h2>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4 text-sm">
+          {/* Kategori Pemesan */}
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Kategori Pemesan
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              {(['Internal Sekolah', 'Umum'] as const).map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setCustomerType(type)}
+                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                    customerType === type
+                      ? 'border-orange-600 bg-orange-50 text-orange-700'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {type}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Nama & WhatsApp */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Kategori Pemesan *
+                Nama Lengkap / Kelas
               </label>
-              <select
-                value={customerType}
-                onChange={(e) => setCustomerType(e.target.value as 'Internal Sekolah' | 'Eksternal / Umum')}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
-              >
-                <option value="Internal Sekolah">Internal Sekolah (Siswa/Guru)</option>
-                <option value="Eksternal / Umum">Eksternal / Umum</option>
-              </select>
+              <input
+                type="text"
+                required
+                placeholder={isMerchProduct ? 'Misal: Budi (XI TAV 1)' : 'Nama Pemesan / Instansi'}
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
+              />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Nomor WhatsApp Aktif *
+                Nomor WhatsApp
               </label>
               <input
                 type="tel"
                 required
+                placeholder="08xxxxxxxxxx"
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
-                placeholder="081234567890"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {/* Jumlah (khusus Produk/Merch) */}
+          {isMerchProduct && (
             <div>
-              <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Jumlah Pesanan (pcs)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={500}
+                required
+                value={quantity}
+                onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
+              />
+            </div>
+          )}
+
+          {/* Tanggal & Sesi Waktu (Dinamis sesuai Produk vs Jasa) */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
                 <Calendar className="h-3.5 w-3.5 text-orange-600" />
-                Tanggal Pelaksanaan *
+                {isMerchProduct ? 'Tanggal Pengambilan' : 'Tanggal Acara / Pengerjaan'}
               </label>
               <input
                 type="date"
                 required
-                min={new Date().toISOString().split('T')[0]}
                 value={bookingDate}
                 onChange={(e) => setBookingDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+              <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
                 <Clock className="h-3.5 w-3.5 text-orange-600" />
-                Slot Waktu *
+                {isMerchProduct ? 'Waktu Pengambilan' : 'Sesi Waktu Layanan'}
               </label>
               <select
                 value={timeSlot}
                 onChange={(e) => setTimeSlot(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
               >
-                {TIME_SLOTS.map((slot) => (
+                {timeOptions.map((slot) => (
                   <option key={slot} value={slot}>
                     {slot}
                   </option>
@@ -167,27 +238,54 @@ export default function BookingModal({
             </div>
           </div>
 
+          {/* Catatan Tambahan */}
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Catatan Tambahan / Lokasi Acara (Opsional)
+              {isMerchProduct
+                ? 'Catatan Varian / Desain / Lokasi Antar (Opsional)'
+                : 'Lokasi Acara / Keluhan Service (Opsional)'}
             </label>
-            <textarea
-              rows={2}
+            <input
+              type="text"
+              placeholder={
+                isMerchProduct
+                  ? 'Misal: Ganci varian A 2pcs, ambil di ruang UP'
+                  : 'Misal: Ruang Lab TAV / Aula Sekolah'
+              }
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Misal: Aula Utama sekolah, butuh 2 mic wireless..."
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-orange-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
             />
           </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-600 py-3 text-sm font-bold text-white shadow-lg shadow-orange-600/20 transition hover:bg-orange-700 disabled:opacity-60"
-          >
-            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            {loading ? 'Memproses Pesanan...' : 'Lanjut ke Pembayaran QRIS'}
-          </button>
+          {errorMsg && (
+            <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">{errorMsg}</p>
+          )}
+
+          {/* Ringkasan Harga & Submit */}
+          <div className="flex items-center justify-between border-t border-slate-100 pt-4">
+            <div>
+              <span className="block text-[11px] text-slate-500">Total Biaya</span>
+              <span className="text-base font-extrabold text-orange-600">
+                Rp {Number(totalPrice).toLocaleString('id-ID')}
+              </span>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-orange-700 disabled:opacity-50"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Memproses...
+                </>
+              ) : (
+                'Lanjut Pembayaran'
+              )}
+            </button>
+          </div>
         </form>
       </div>
     </div>
