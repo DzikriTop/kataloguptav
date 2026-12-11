@@ -9,6 +9,7 @@ interface ProductInfo {
   id: string;
   name: string;
   division: string; // 'Dokumentasi' | 'Sound System' | 'Produk' | 'AC & CCTV'
+  pricing_unit?: 'paket' | 'strip' | 'unit' | 'pcs' | string | null;
   price_internal: number;
   price_public: number;
 }
@@ -24,7 +25,29 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
   const [supabase] = useState(() => createClient());
 
   // Deteksi apakah divisi berupa barang/merch ('Produk') atau layanan/sewa jasa
-  const isMerchProduct = product.division.toLowerCase() === 'produk';
+  const unitFromDb = (product.pricing_unit || '').toLowerCase();
+  const isMerchProduct =
+    unitFromDb === 'pcs' || product.division.toLowerCase() === 'produk';
+  const productNameLower = product.name.toLowerCase();
+
+  // Deteksi layanan jasa yang dihitung per kuantitas (dari kolom pricing_unit atau nama produk)
+  const isPhotoboothStrip =
+    unitFromDb === 'strip' ||
+    productNameLower.includes('photobooth') ||
+    productNameLower.includes('strip');
+  const isPerUnitService =
+    !isMerchProduct &&
+    (unitFromDb === 'unit' ||
+      isPhotoboothStrip ||
+      productNameLower.includes('cuci ac') ||
+      productNameLower.includes('per unit'));
+
+  const showQuantityInput = isMerchProduct || isPerUnitService;
+  const quantityUnitLabel = isPhotoboothStrip
+    ? 'strip'
+    : isPerUnitService
+      ? 'unit'
+      : 'pcs';
 
   const [customerName, setCustomerName] = useState('');
   const [customerType, setCustomerType] = useState<'Internal Sekolah' | 'Umum'>('Internal Sekolah');
@@ -42,7 +65,7 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
 
   const unitPrice =
     customerType === 'Internal Sekolah' ? product.price_internal : product.price_public;
-  const totalPrice = isMerchProduct ? unitPrice * quantity : unitPrice;
+  const totalPrice = showQuantityInput ? unitPrice * quantity : unitPrice;
 
   // Pilihan sesi waktu berbeda antara pengambilan produk vs jadwal jasa/sewa
   const timeOptions = isMerchProduct
@@ -69,9 +92,10 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
       const bookingCode = `TAV-${Date.now().toString().slice(-4)}${randomSuffix}`;
 
       // Gabungkan keterangan metode/jumlah ke dalam time_slot atau kolom notes
+      const qtyText = showQuantityInput ? ` (${quantity} ${quantityUnitLabel})` : '';
       const formattedSlot = isMerchProduct
-        ? `Ambil: ${timeSlot} (${quantity} pcs)${notes ? ` - ${notes}` : ''}`
-        : `Layanan: ${timeSlot}${notes ? ` - ${notes}` : ''}`;
+        ? `Ambil: ${timeSlot}${qtyText}${notes ? ` - ${notes}` : ''}`
+        : `Layanan: ${timeSlot}${qtyText}${notes ? ` - ${notes}` : ''}`;
 
       const { error } = await supabase.from('bookings').insert({
         booking_code: bookingCode,
@@ -185,11 +209,11 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
             </div>
           </div>
 
-          {/* Jumlah (khusus Produk/Merch) */}
-          {isMerchProduct && (
+          {/* Jumlah (untuk Produk/Merch maupun Jasa Per Strip / Per Unit) */}
+          {showQuantityInput && (
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Jumlah Pesanan (pcs)
+                Jumlah Pesanan ({quantityUnitLabel})
               </label>
               <input
                 type="number"

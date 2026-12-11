@@ -2,250 +2,283 @@
 
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { DivisionType, Product } from '@/types/database';
-import { X, Upload, Loader2 } from 'lucide-react';
+import { X, Loader2 } from 'lucide-react';
 
-const DIVISIONS: DivisionType[] = ['Dokumentasi', 'Sound System', 'Produk', 'AC & CCTV'];
+export interface AdminProductItem {
+  id?: string;
+  name: string;
+  slug?: string;
+  division: string;
+  pricing_unit?: 'paket' | 'strip' | 'unit' | 'pcs' | string | null;
+  description?: string | null;
+  price_internal: number;
+  price_public: number;
+  image_url?: string | null;
+  is_available?: boolean;
+}
+
+interface ProductFormModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+  initialData?: AdminProductItem | null;
+}
 
 export default function ProductFormModal({
   isOpen,
   onClose,
-  onSuccess,
-  editingProduct,
-}: {
-  isOpen: boolean;
-  onClose: () => void;
-  onSuccess: () => void;
-  editingProduct: Product | null;
-}) {
-  const supabase = createClient();
+  onSaved,
+  initialData,
+}: ProductFormModalProps) {
+  const [supabase] = useState(() => createClient());
 
   const [name, setName] = useState('');
-  const [division, setDivision] = useState<DivisionType>('Dokumentasi');
-  const [price, setPrice] = useState('');
-  const [durationInfo, setDurationInfo] = useState('');
+  const [division, setDivision] = useState('Dokumentasi');
+  const [pricingUnit, setPricingUnit] = useState('paket');
   const [description, setDescription] = useState('');
+  const [priceInternal, setPriceInternal] = useState('');
+  const [pricePublic, setPricePublic] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
   const [isAvailable, setIsAvailable] = useState(true);
-  const [imageFile, setImageFile] = useState<File | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (editingProduct) {
-      setName(editingProduct.name);
-      setDivision(editingProduct.division);
-      setPrice(String(editingProduct.price));
-      setDurationInfo(editingProduct.duration_info || '');
-      setDescription(editingProduct.description || '');
-      setIsAvailable(editingProduct.is_available);
+    if (initialData) {
+      setName(initialData.name || '');
+      setDivision(initialData.division || 'Dokumentasi');
+      setPricingUnit(
+        initialData.pricing_unit || (initialData.division === 'Produk' ? 'pcs' : 'paket')
+      );
+      setDescription(initialData.description || '');
+      setPriceInternal(String(initialData.price_internal ?? ''));
+      setPricePublic(String(initialData.price_public ?? ''));
+      setImageUrl(initialData.image_url || '');
+      setIsAvailable(initialData.is_available ?? true);
     } else {
       setName('');
       setDivision('Dokumentasi');
-      setPrice('');
-      setDurationInfo('');
+      setPricingUnit('paket');
       setDescription('');
+      setPriceInternal('');
+      setPricePublic('');
+      setImageUrl('');
       setIsAvailable(true);
     }
-    setImageFile(null);
-  }, [editingProduct, isOpen]);
+    setErrorMsg(null);
+  }, [initialData, isOpen]);
 
   if (!isOpen) return null;
 
-  const generateSlug = (text: string) => {
-    const clean = text
+  const generateSlug = (text: string) =>
+    text
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)+/g, '');
-    const suffix = Math.floor(100 + Math.random() * 900);
-    return `${clean}-${suffix}`;
-  };
+      .trim()
+      .replace(/[^a-z0-9\s-]/g, '')
+      .replace(/\s+/g, '-') +
+    '-' +
+    Math.floor(100 + Math.random() * 900);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
+    setSaving(true);
+    setErrorMsg(null);
 
-    let imageUrl = editingProduct?.image_url || null;
+    try {
+      const payload = {
+        name: name.trim(),
+        division,
+        pricing_unit: pricingUnit,
+        description: description.trim() || null,
+        price_internal: Number(priceInternal) || 0,
+        price_public: Number(pricePublic) || 0,
+        image_url: imageUrl.trim() || null,
+        is_available: isAvailable,
+      };
 
-    // Upload gambar jika admin memilih file baru
-    if (imageFile) {
-      const fileExt = imageFile.name.split('.').pop();
-      const fileName = `products/${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('tav-assets')
-        .upload(fileName, imageFile);
-
-      if (uploadError) {
-        alert('Gagal mengunggah gambar: ' + uploadError.message);
-        setLoading(false);
-        return;
+      if (initialData?.id) {
+        const { error } = await supabase
+          .from('products')
+          .update(payload)
+          .eq('id', initialData.id);
+        if (error) throw new Error(error.message);
+      } else {
+        const { error } = await supabase.from('products').insert({
+          ...payload,
+          slug: generateSlug(name),
+        });
+        if (error) throw new Error(error.message);
       }
 
-      const { data: publicUrlData } = supabase.storage
-        .from('tav-assets')
-        .getPublicUrl(fileName);
-
-      imageUrl = publicUrlData.publicUrl;
+      onSaved();
+      onClose();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan data produk/jasa.');
+    } finally {
+      setSaving(false);
     }
-
-    const payload = {
-      name,
-      division,
-      price: Number(price),
-      duration_info: durationInfo || null,
-      description: description || null,
-      is_available: isAvailable,
-      image_url: imageUrl,
-      updated_at: new Date().toISOString(),
-    };
-
-    if (editingProduct) {
-      const { error } = await supabase
-        .from('products')
-        .update(payload)
-        .eq('id', editingProduct.id);
-
-      if (error) alert('Gagal memperbarui produk: ' + error.message);
-    } else {
-      const { error } = await supabase.from('products').insert({
-        ...payload,
-        slug: generateSlug(name),
-      });
-
-      if (error) alert('Gagal menambah produk: ' + error.message);
-    }
-
-    setLoading(false);
-    onSuccess();
-    onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
-      <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
-        <button
-          onClick={onClose}
-          className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
-        >
-          <X className="h-5 w-5" />
-        </button>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+          <h2 className="text-base font-bold text-slate-900">
+            {initialData?.id ? 'Edit Layanan / Produk' : 'Tambah Layanan / Produk Baru'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
 
-        <h2 className="text-xl font-bold text-slate-900">
-          {editingProduct ? 'Edit Produk / Layanan' : 'Tambah Produk / Layanan Baru'}
-        </h2>
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4 text-sm">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Nama Produk / Paket Layanan *
+              Nama Layanan atau Produk
             </label>
             <input
               type="text"
               required
+              placeholder="Misal: Photobooth Wisuda / Ganci Akrilik / Cuci AC"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Contoh: Paket Dokumentasi Wisuda Full Day"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {/* Pilihan Divisi & Jenis Satuan */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Divisi *
+                Divisi
               </label>
               <select
                 value={division}
-                onChange={(e) => setDivision(e.target.value as DivisionType)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+                onChange={(e) => {
+                  const nextDiv = e.target.value;
+                  setDivision(nextDiv);
+                  setPricingUnit(nextDiv === 'Produk' ? 'pcs' : 'paket');
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-orange-500 focus:outline-none"
               >
-                {DIVISIONS.map((div) => (
-                  <option key={div} value={div}>
-                    {div}
-                  </option>
-                ))}
+                <option value="Dokumentasi">Dokumentasi</option>
+                <option value="Sound System">Sound System</option>
+                <option value="Produk">Produk (Merch / Ganci / Pin)</option>
+                <option value="AC & CCTV">AC &amp; CCTV</option>
               </select>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Harga (Rp) *
+                Jenis Hitungan &amp; Satuan
+              </label>
+              <select
+                value={pricingUnit}
+                onChange={(e) => setPricingUnit(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-orange-500 focus:outline-none"
+              >
+                <option value="paket">Jasa / Sewa Paket (1x acara)</option>
+                <option value="strip">Per Strip (misal: Photobooth 12rb/strip)</option>
+                <option value="unit">Per Unit (misal: Cuci AC / Pasang CCTV)</option>
+                <option value="pcs">Produk Fisik / Merch (per pcs)</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Harga Internal & Umum */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Harga Internal Sekolah (Rp)
               </label>
               <input
                 type="number"
-                required
                 min={0}
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                placeholder="250000"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+                required
+                placeholder="12000"
+                value={priceInternal}
+                onChange={(e) => setPriceInternal(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
               />
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Satuan / Durasi
+                Harga Masyarakat Umum (Rp)
               </label>
               <input
-                type="text"
-                value={durationInfo}
-                onChange={(e) => setDurationInfo(e.target.value)}
-                placeholder="Per Hari / Per Unit / Per Jam"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+                type="number"
+                min={0}
+                required
+                placeholder="15000"
+                value={pricePublic}
+                onChange={(e) => setPricePublic(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
               />
-            </div>
-
-            <div className="flex items-end pb-2">
-              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={isAvailable}
-                  onChange={(e) => setIsAvailable(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                />
-                Tersedia di Katalog Publik
-              </label>
             </div>
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Foto Produk / Layanan
+              URL Gambar Produk / Layanan (Opsional)
             </label>
-            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-xs font-medium text-slate-600 transition hover:border-orange-500 hover:bg-orange-50/40">
-              <Upload className="h-4 w-4 text-orange-600" />
-              <span>{imageFile ? imageFile.name : 'Pilih file gambar (JPG/PNG/WebP)'}</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => setImageFile(e.target.files?.[0] || null)}
-                className="hidden"
-              />
-            </label>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Deskripsi &amp; Spesifikasi
-            </label>
-            <textarea
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Jelaskan fasilitas yang didapat pelanggan..."
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-orange-500 focus:outline-none"
+            <input
+              type="text"
+              placeholder="/images/nama-gambar.jpg atau https://..."
+              value={imageUrl}
+              onChange={(e) => setImageUrl(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
             />
           </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-600 py-3 text-sm font-bold text-white shadow-lg shadow-orange-600/20 transition hover:bg-orange-700 disabled:opacity-60"
-          >
-            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            {loading ? 'Menyimpan...' : 'Simpan Produk'}
-          </button>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Deskripsi Singkat
+            </label>
+            <textarea
+              rows={3}
+              placeholder="Jelaskan spesifikasi, fasilitas yang didapat, atau ketentuan pesanan..."
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
+            />
+          </div>
+
+          <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={isAvailable}
+              onChange={(e) => setIsAvailable(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+            />
+            Tersedia untuk dipesan (Aktif di katalog)
+          </label>
+
+          {errorMsg && (
+            <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">{errorMsg}</p>
+          )}
+
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2 text-xs font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
+            >
+              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Simpan Data
+            </button>
+          </div>
         </form>
       </div>
     </div>
