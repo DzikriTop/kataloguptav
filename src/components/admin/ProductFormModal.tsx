@@ -143,20 +143,32 @@ export default function ProductFormModal({
   const uploadProductImage = async (file: File): Promise<string> => {
     const fileExt = file.name.split('.').pop() || 'png';
     const fileName = `product-${Date.now()}-${Math.floor(100 + Math.random() * 900)}.${fileExt}`;
+    const candidateBuckets = ['product-images', 'products', 'images'];
 
-    const { error: uploadError } = await supabase.storage
-      .from('product-images')
-      .upload(fileName, file, { upsert: true });
+    let lastError = 'Bucket penyimpanan gambar belum dibuat di Supabase Storage.';
 
-    if (uploadError) {
-      throw new Error('Gagal mengunggah foto produk: ' + uploadError.message);
+    for (const bucketName of candidateBuckets) {
+      const { error: uploadError } = await supabase.storage
+        .from(bucketName)
+        .upload(fileName, file, { upsert: true });
+
+      if (!uploadError) {
+        const { data } = supabase.storage
+          .from(bucketName)
+          .getPublicUrl(fileName);
+        return data.publicUrl;
+      }
+
+      lastError = uploadError.message;
+      // Lanjut coba bucket berikutnya hanya jika error-nya "Bucket not found"
+      if (!uploadError.message.toLowerCase().includes('bucket not found')) {
+        break;
+      }
     }
 
-    const { data } = supabase.storage
-      .from('product-images')
-      .getPublicUrl(fileName);
-
-    return data.publicUrl;
+    throw new Error(
+      `Gagal mengunggah foto produk: ${lastError}. Pastikan bucket "product-images" (Public) sudah dibuat di Supabase Storage.`
+    );
   };
 
   // Jangan render apapun jika modal sedang tertutup
