@@ -43,12 +43,12 @@ export default function Navbar() {
           >
             Layanan
           </Link>
-          <Link
+          {/* <Link
             href="/login"
             className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-orange-600 hover:text-orange-600"
           >
             Admin
-          </Link>
+          </Link> */}
         </nav>
       </div>
     </header>

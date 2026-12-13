@@ -7,6 +7,8 @@ import { createClient } from '@/lib/supabase/client';
 import { Product } from '@/types/database';
 import BookingModal from '@/components/public/BookingModal';
 import { ArrowLeft, CalendarCheck, Clock, Loader2, Package, ShieldCheck } from 'lucide-react';
+import ProductImageBox from '@/components/public/ProductImageBox';
+
 
 export default function ProductDetailPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -62,19 +64,11 @@ export default function ProductDetailPage() {
 
       <div className="mt-6 grid grid-cols-1 gap-10 lg:grid-cols-2">
         {/* Foto Produk */}
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
-          {product.image_url ? (
-            <img
-              src={product.image_url}
-              alt={product.name}
-              className="h-full max-h-[420px] w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-80 items-center justify-center text-slate-400">
-              <Package className="h-16 w-16" />
-            </div>
-          )}
-        </div>
+          <ProductImageBox
+            src={product.image_url}
+            alt={product.name}
+            variant="detail"
+          />
 
         {/* Info & Tombol Booking */}
         <div className="flex flex-col justify-between">

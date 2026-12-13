@@ -6,7 +6,7 @@ const DIVISIONS = [
     name: 'Dokumentasi',
     slug: 'dokumentasi',
     description:
-      'Jasa fotografi, videografi acara sekolah, wisuda, profil perusahaan, dan live streaming.',
+      'Jasa fotografi, videografi acara sekolah, wisuda, profil perusahaan, live streaming dan Photobooth.',
     icon: Camera,
     badge: 'Media & Visual',
   },
