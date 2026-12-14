@@ -5,10 +5,30 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { Calendar, Clock, X, Loader2, Package, Wrench } from 'lucide-react';
 
+interface ServiceVariantOption {
+  label: string;
+  price_internal: number;
+  price_public: number;
+}
+
+interface BundleConfig {
+  enabled: boolean;
+  min_qty: number;
+  bundle_price_internal: number;
+  bundle_price_public: number;
+  label?: string;
+}
+
+interface AddonConfigItem {
+  label: string;
+  price: number;
+  unit: string;
+}
+
 interface ProductInfo {
   id: string;
   name: string;
-  division: string; // 'Dokumentasi' | 'Sound System' | 'Produk' | 'AC & CCTV'
+  division: string;
   pricing_unit?: 'paket' | 'strip' | 'unit' | 'pcs' | string | null;
   price?: number;
   duration_info?: string | null;
@@ -16,6 +36,9 @@ interface ProductInfo {
   price_public?: number;
   harga_internal?: number;
   harga_umum?: number;
+  service_variants?: ServiceVariantOption[] | null;
+  bundle_config?: BundleConfig | null;
+  addons_config?: AddonConfigItem[] | null;
 }
 
 interface BookingModalProps {
@@ -28,33 +51,79 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
   const router = useRouter();
   const [supabase] = useState(() => createClient());
 
-  // Deteksi apakah divisi berupa barang/merch ('Produk') atau layanan/sewa jasa
   const unitFromDb = (product.pricing_unit || '').toLowerCase();
   const isMerchProduct =
     unitFromDb === 'pcs' || product.division.toLowerCase() === 'produk';
   const productNameLower = product.name.toLowerCase();
-
-  // Deteksi khusus layanan Photobooth (studio tetap di sekolah)
   const isPhotobooth = productNameLower.includes('photobooth');
 
-  // Deteksi layanan jasa yang dihitung per kuantitas (dari kolom pricing_unit atau nama produk)
-  const isPhotoboothStrip =
-    unitFromDb === 'strip' ||
-    isPhotobooth ||
-    productNameLower.includes('strip');
+  // Ambil konfigurasi dinamis dari Admin (jika sudah diatur di web Admin)
+  const dbVariants = Array.isArray(product.service_variants)
+    ? product.service_variants.filter((v) => v?.label)
+    : [];
+
+  // Fallback otomatis untuk poster lama yang belum diisi manual di admin
+  const fallbackVariants: ServiceVariantOption[] =
+    dbVariants.length > 0
+      ? dbVariants
+      : productNameLower.includes('cuci ac')
+        ? [
+            { label: 'Cuci AC 1 PK', price_internal: 70000, price_public: 70000 },
+            { label: 'Cuci AC 1/2 - 2 PK', price_internal: 80000, price_public: 80000 },
+          ]
+        : productNameLower.includes('instalasi ac') || productNameLower.includes('pasang ac')
+          ? [
+              { label: 'Instalasi Pertitik (1 fasa)', price_internal: 250000, price_public: 250000 },
+              { label: 'Instalasi Pertitik (3 fasa)', price_internal: 550000, price_public: 550000 },
+            ]
+          : [];
+
+  const activeVariants = fallbackVariants;
+  const hasVariants = activeVariants.length > 0;
+
+  const activeBundle: BundleConfig | null =
+    product.bundle_config?.enabled
+      ? product.bundle_config
+      : isPhotobooth || unitFromDb === 'strip'
+        ? {
+            enabled: true,
+            min_qty: 3,
+            bundle_price_internal:
+              Number(product.price_internal ?? product.price ?? 10000) * 2,
+            bundle_price_public:
+              Number(product.price_public ?? product.price_internal ?? product.price ?? 10000) * 2,
+          }
+        : null;
+
+  const activeAddons: AddonConfigItem[] =
+    Array.isArray(product.addons_config) && product.addons_config.length > 0
+      ? product.addons_config
+      : isPhotobooth
+        ? [
+            { label: 'Tambah Strip', price: 3000, unit: 'strip' },
+            { label: 'Tambah Orang', price: 2000, unit: 'orang' },
+          ]
+        : [];
+
   const isPerUnitService =
     !isMerchProduct &&
     (unitFromDb === 'unit' ||
-      isPhotoboothStrip ||
+      unitFromDb === 'strip' ||
+      isPhotobooth ||
+      hasVariants ||
       productNameLower.includes('cuci ac') ||
-      productNameLower.includes('per unit'));
+      productNameLower.includes('instalasi ac'));
 
-  const showQuantityInput = isMerchProduct || isPerUnitService;
-  const quantityUnitLabel = isPhotoboothStrip
-    ? 'strip'
-    : isPerUnitService
-      ? 'unit'
-      : 'pcs';
+  const showQuantityInput =
+    isMerchProduct || isPerUnitService || Boolean(activeBundle?.enabled);
+  const quantityUnitLabel =
+    unitFromDb === 'strip' || isPhotobooth
+      ? 'strip'
+      : productNameLower.includes('instalasi')
+        ? 'titik'
+        : isPerUnitService
+          ? 'unit'
+          : 'pcs';
 
   const [customerName, setCustomerName] = useState('');
   const [customerType, setCustomerType] = useState<'Internal Sekolah' | 'Umum'>('Internal Sekolah');
@@ -68,9 +137,9 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
         ? 'Istirahat 1 (09.30 - 10.00)'
         : 'Pagi (08.00 - 12.00)'
   );
+  const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
   const [quantity, setQuantity] = useState(1);
-  const [extraStrips, setExtraStrips] = useState(0);
-  const [extraPeople, setExtraPeople] = useState(0);
+  const [addonCounts, setAddonCounts] = useState<Record<number, number>>({});
   const [paymentMethod, setPaymentMethod] = useState<'qris' | 'cash'>('qris');
   const [paymentScheme, setPaymentScheme] = useState<'full' | 'dp'>('full');
   const [notes, setNotes] = useState('');
@@ -78,29 +147,49 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const basePrice = Number(product.price ?? 0);
-  const internalVal = Number(
+  const defaultInternal = Number(
     product.price_internal ?? product.harga_internal ?? basePrice
   );
-  const publicVal = Number(
-    product.price_public ?? product.harga_umum ?? internalVal
+  const defaultPublic = Number(
+    product.price_public ?? product.harga_umum ?? defaultInternal
   );
-  const unitPrice =
-    customerType === 'Internal Sekolah' ? internalVal : publicVal;
 
-  // Hitung paket bundling khusus Photobooth Strip: tiap kelipatan 3 strip hanya bayar 2 strip (misal 1 strip 10k -> 3 strip 20k)
-  const bundleCount = isPhotoboothStrip ? Math.floor(quantity / 3) : 0;
-  const remainderStrips = isPhotoboothStrip ? quantity % 3 : quantity;
+  const selectedVariant = hasVariants ? activeVariants[selectedVariantIdx] || activeVariants[0] : null;
+  const unitPrice = selectedVariant
+    ? customerType === 'Internal Sekolah'
+      ? Number(selectedVariant.price_internal)
+      : Number(selectedVariant.price_public)
+    : customerType === 'Internal Sekolah'
+      ? defaultInternal
+      : defaultPublic;
+
+  // Hitung Bundling dari pengaturan Admin
   const normalSubtotal = showQuantityInput ? unitPrice * quantity : unitPrice;
-  const baseCalculatedPrice = isPhotoboothStrip
-    ? bundleCount * (unitPrice * 2) + remainderStrips * unitPrice
-    : normalSubtotal;
-  const extraStripCost = isPhotobooth ? extraStrips * 3000 : 0;
-  const extraPeopleCost = isPhotobooth ? extraPeople * 2000 : 0;
-  const totalPrice = baseCalculatedPrice + extraStripCost + extraPeopleCost;
+  const bundleMinQty = activeBundle?.enabled ? Math.max(2, Number(activeBundle.min_qty)) : 0;
+  const bundleUnitPrice = activeBundle?.enabled
+    ? customerType === 'Internal Sekolah'
+      ? Number(activeBundle.bundle_price_internal)
+      : Number(activeBundle.bundle_price_public)
+    : 0;
+  const bundleCount =
+    activeBundle?.enabled && bundleMinQty > 0 ? Math.floor(quantity / bundleMinQty) : 0;
+  const remainderQty =
+    activeBundle?.enabled && bundleMinQty > 0 ? quantity % bundleMinQty : quantity;
+
+  const baseCalculatedPrice =
+    activeBundle?.enabled && bundleCount > 0
+      ? bundleCount * bundleUnitPrice + remainderQty * unitPrice
+      : normalSubtotal;
+
+  const addonsTotalCost = activeAddons.reduce((sum, item, idx) => {
+    const qty = addonCounts[idx] || 0;
+    return sum + qty * Number(item.price || 0);
+  }, 0);
+
+  const totalPrice = baseCalculatedPrice + addonsTotalCost;
   const bundleDiscount = Math.max(0, normalSubtotal - baseCalculatedPrice);
   const payableNow = paymentScheme === 'dp' ? Math.ceil(totalPrice * 0.5) : totalPrice;
 
-  // Pilihan sesi waktu berbeda antara Photobooth (maks 15.00), produk, vs jadwal jasa umum
   const timeOptions = isPhotobooth
     ? [
         'Sesi Pagi (08.00 - 10.00)',
@@ -123,7 +212,6 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
           'Sesuai Kesepakatan Acara',
         ];
 
-  // Validasi tanggal hari sekolah (Senin - Jumat) khusus untuk Photobooth
   const handleDateChange = (val: string) => {
     setBookingDate(val);
     if (!val || !isPhotobooth) {
@@ -133,20 +221,14 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
 
     const [year, month, day] = val.split('-').map(Number);
     const chosenDate = new Date(year, month - 1, day);
-    const dayOfWeek = chosenDate.getDay(); // 0 = Minggu, 6 = Sabtu
-    const weekend = dayOfWeek === 0 || dayOfWeek === 6;
-    setIsHolidayDate(weekend);
+    const dayOfWeek = chosenDate.getDay();
+    setIsHolidayDate(dayOfWeek === 0 || dayOfWeek === 6);
   };
 
-  // Batas minimal tanggal hari ini (YYYY-MM-DD)
   const todayStr = new Date().toISOString().split('T')[0];
-
-  // Helper pembersih input agar Nama hanya huruf alfabet & spasi, dan No WA hanya angka 0-9
   const sanitizeAlphaOnly = (raw: string) =>
     raw.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ' -]/g, '');
-
-  const sanitizeDigitsOnly = (raw: string) =>
-    raw.replace(/[^0-9]/g, '');
+  const sanitizeDigitsOnly = (raw: string) => raw.replace(/[^0-9]/g, '');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -177,27 +259,30 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
       const bookingCode = `TAV-${Date.now().toString().slice(-4)}${randomSuffix}`;
 
       const qtyText = showQuantityInput ? ` (${quantity} ${quantityUnitLabel})` : '';
+      const variantTag = selectedVariant ? ` [Jenis: ${selectedVariant.label}]` : '';
       const bundleTag =
-        isPhotoboothStrip && bundleCount > 0
-          ? ` [Paket Bundling ${bundleCount}x3 strip - Hemat Rp ${bundleDiscount.toLocaleString('id-ID')}]`
+        bundleCount > 0
+          ? ` [Paket Bundling ${bundleCount}x${bundleMinQty} ${quantityUnitLabel} - Hemat Rp ${bundleDiscount.toLocaleString('id-ID')}]`
           : '';
-      const addOnParts: string[] = [];
-      if (isPhotobooth && extraStrips > 0) {
-        addOnParts.push(`+${extraStrips} strip cetak (@3rb)`);
-      }
-      if (isPhotobooth && extraPeople > 0) {
-        addOnParts.push(`+${extraPeople} orang (@2rb)`);
-      }
-      const addOnTag = addOnParts.length > 0 ? ` | Add-on: ${addOnParts.join(', ')}` : '';
+
+      const chosenAddons = activeAddons
+        .map((item, idx) => {
+          const count = addonCounts[idx] || 0;
+          return count > 0
+            ? `+${count} ${item.unit} ${item.label} (@Rp ${Number(item.price).toLocaleString('id-ID')})`
+            : null;
+        })
+        .filter(Boolean);
+      const addOnTag = chosenAddons.length > 0 ? ` | Add-on: ${chosenAddons.join(', ')}` : '';
       const paymentTag = isPhotobooth
         ? ` | Bayar: ${paymentMethod.toUpperCase()} (${paymentScheme === 'dp' ? `DP 50% Rp ${payableNow.toLocaleString('id-ID')}` : 'Lunas'})`
         : '';
 
       const formattedSlot = isPhotobooth
-        ? `Studio TAV: ${timeSlot}${qtyText}${bundleTag}${addOnTag}${paymentTag}`
+        ? `Studio TAV: ${timeSlot}${variantTag}${qtyText}${bundleTag}${addOnTag}${paymentTag}`
         : isMerchProduct
-          ? `Ambil: ${timeSlot}${qtyText}${notes ? ` - ${notes}` : ''}`
-          : `Layanan: ${timeSlot}${qtyText}${notes ? ` - ${notes}` : ''}`;
+          ? `Ambil: ${timeSlot}${variantTag}${qtyText}${bundleTag}${addOnTag}${notes ? ` - ${notes}` : ''}`
+          : `Layanan: ${timeSlot}${variantTag}${qtyText}${bundleTag}${addOnTag}${notes ? ` - ${notes}` : ''}`;
 
       const { error } = await supabase.from('bookings').insert({
         booking_code: bookingCode,
@@ -292,61 +377,90 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
             </div>
           </div>
 
-          {/* Nama & WhatsApp */}
+          {/* Nama Lengkap & Nomor WhatsApp */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Nama Lengkap / Kelas
+                Nama Lengkap (Huruf Saja)
               </label>
               <input
                 type="text"
                 required
-                pattern="[A-Za-zÀ-ÖØ-öø-ÿ' -]+"
-                title="Nama hanya boleh berisi huruf alfabet"
-                placeholder={isMerchProduct || isPhotobooth ? 'Misal: Budi Santoso' : 'Nama Pemesan / Instansi'}
+                placeholder="Contoh: Budi Santoso"
                 value={customerName}
                 onBeforeInput={(e) => {
-                  const nativeEvent = e.nativeEvent as InputEvent;
-                  if (nativeEvent.data && /[^A-Za-zÀ-ÖØ-öø-ÿ' -]/.test(nativeEvent.data)) {
-                    e.preventDefault();
+                  const ev = e as unknown as { data?: string; preventDefault: () => void };
+                  if (ev.data && /[^A-Za-zÀ-ÖØ-öø-ÿ' -]/.test(ev.data)) {
+                    ev.preventDefault();
                   }
                 }}
-                onChange={(e) => {
-                  // Hanya izinkan huruf alfabet, spasi, apostrof, dan tanda hubung
-                  setCustomerName(sanitizeAlphaOnly(e.target.value));
-                }}
+                onChange={(e) => setCustomerName(sanitizeAlphaOnly(e.target.value))}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Nomor WhatsApp
+                Nomor WhatsApp (Angka Saja)
               </label>
               <input
-                type="text"
+                type="tel"
                 inputMode="numeric"
-                pattern="[0-9]+"
-                title="Nomor telepon hanya boleh berisi angka (0-9)"
+                pattern="[0-9]*"
                 required
                 placeholder="081234567890"
                 value={customerPhone}
                 onBeforeInput={(e) => {
-                  const nativeEvent = e.nativeEvent as InputEvent;
-                  if (nativeEvent.data && /[^0-9]/.test(nativeEvent.data)) {
-                    e.preventDefault();
+                  const ev = e as unknown as { data?: string; preventDefault: () => void };
+                  if (ev.data && /[^0-9]/.test(ev.data)) {
+                    ev.preventDefault();
                   }
                 }}
-                onChange={(e) => {
-                  // Hanya izinkan angka 0-9 tanpa simbol, spasi, atau huruf
-                  setCustomerPhone(sanitizeDigitsOnly(e.target.value));
-                }}
+                onChange={(e) => setCustomerPhone(sanitizeDigitsOnly(e.target.value))}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
               />
             </div>
           </div>
 
-          {/* Jumlah (untuk Produk/Merch maupun Jasa Per Strip / Per Unit) */}
+          {/* Pilihan Jenis / Varian Layanan (Dinamis dari Admin, contoh: Cuci AC 1 PK vs 1/2 - 2 PK) */}
+          {hasVariants && (
+            <div className="rounded-xl border border-orange-100 bg-orange-50/40 p-3">
+              <label className="mb-1.5 block text-xs font-semibold text-slate-800">
+                Pilih Jenis / Paket Layanan
+              </label>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {activeVariants.map((variant, idx) => {
+                  const vPrice =
+                    customerType === 'Internal Sekolah'
+                      ? Number(variant.price_internal)
+                      : Number(variant.price_public);
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setSelectedVariantIdx(idx)}
+                      className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                        selectedVariantIdx === idx
+                          ? 'border-orange-600 bg-orange-600 text-white shadow-2xs'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="block text-xs font-bold">{variant.label}</span>
+                      <span
+                        className={`mt-0.5 block text-[11px] font-semibold ${
+                          selectedVariantIdx === idx ? 'text-orange-100' : 'text-orange-600'
+                        }`}
+                      >
+                        Rp {vPrice.toLocaleString('id-ID')} / {quantityUnitLabel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Jumlah Pesanan & Info Paket Bundling */}
           {showQuantityInput && (
             <div className="rounded-xl border border-orange-100 bg-orange-50/40 p-3">
               <div className="mb-1 flex items-center justify-between">
@@ -366,10 +480,14 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
                 onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
               />
-              {isPhotoboothStrip && (
+              {activeBundle?.enabled && (
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className="font-medium text-slate-600">
-                    Promo Bundling: <strong>3 strip = Rp {(unitPrice * 2).toLocaleString('id-ID')}</strong>
+                    Paket Bundling:{' '}
+                    <strong>
+                      {bundleMinQty} {quantityUnitLabel} = Rp{' '}
+                      {bundleUnitPrice.toLocaleString('id-ID')}
+                    </strong>
                   </span>
                   {bundleDiscount > 0 ? (
                     <span className="rounded-md bg-emerald-100 px-2 py-0.5 font-bold text-emerald-700">
@@ -378,10 +496,11 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setQuantity(3)}
+                      onClick={() => setQuantity(bundleMinQty)}
                       className="font-semibold text-orange-600 underline hover:text-orange-700"
                     >
-                      Pilih 3 strip (Rp {(unitPrice * 2).toLocaleString('id-ID')})
+                      Pilih {bundleMinQty} {quantityUnitLabel} (Rp{' '}
+                      {bundleUnitPrice.toLocaleString('id-ID')})
                     </button>
                   )}
                 </div>
@@ -389,51 +508,39 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
             </div>
           )}
 
-          {/* Add-on Khusus Photobooth: Tambah Strip (+3k) & Tambah Orang (+2k) */}
-          {isPhotobooth && (
+          {/* Add-on Dinamis dari Admin */}
+          {activeAddons.length > 0 && (
             <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
               <span className="block text-xs font-bold text-slate-800">
-                Tambahan (Add-on) Photobooth
+                Tambahan (Add-on)
               </span>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <div className="mb-1 flex items-center justify-between">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Tambah Strip
-                    </label>
-                    <span className="text-[11px] font-semibold text-orange-600">
-                      +Rp 3.000 / strip
-                    </span>
+                {activeAddons.map((addon, idx) => (
+                  <div key={idx}>
+                    <div className="mb-1 flex items-center justify-between">
+                      <label className="text-xs font-semibold text-slate-700">
+                        {addon.label}
+                      </label>
+                      <span className="text-[11px] font-semibold text-orange-600">
+                        +Rp {Number(addon.price).toLocaleString('id-ID')} / {addon.unit}
+                      </span>
+                    </div>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={addonCounts[idx] || 0}
+                      onChange={(e) =>
+                        setAddonCounts((prev) => ({
+                          ...prev,
+                          [idx]: Math.max(0, Number(e.target.value)),
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
+                    />
                   </div>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={extraStrips}
-                    onChange={(e) => setExtraStrips(Math.max(0, Number(e.target.value)))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <div className="mb-1 flex items-center justify-between">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Tambah Orang
-                    </label>
-                    <span className="text-[11px] font-semibold text-orange-600">
-                      +Rp 2.000 / orang
-                    </span>
-                  </div>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={extraPeople}
-                    onChange={(e) => setExtraPeople(Math.max(0, Number(e.target.value)))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
-                  />
-                </div>
+                ))}
               </div>
             </div>
           )}
@@ -557,7 +664,6 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
             </div>
           )}
 
-          {/* Catatan Tambahan (Disembunyikan khusus untuk Photobooth) */}
           {!isPhotobooth && (
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -583,7 +689,6 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
             <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">{errorMsg}</p>
           )}
 
-          {/* Ringkasan Harga & Submit */}
           <div className="flex items-center justify-between border-t border-slate-100 pt-4">
             <div>
               {bundleDiscount > 0 && (
