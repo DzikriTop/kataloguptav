@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Clock, ArrowRight, Package } from 'lucide-react';
 import { Product } from '@/types/database';
+import ProductImageBox from '@/components/public/ProductImageBox';
 
 export default function ProductCard({ product }: { product: Product }) {
   return (
