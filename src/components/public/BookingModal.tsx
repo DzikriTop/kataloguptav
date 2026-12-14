@@ -69,6 +69,8 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
         : 'Pagi (08.00 - 12.00)'
   );
   const [quantity, setQuantity] = useState(1);
+  const [extraStrips, setExtraStrips] = useState(0);
+  const [extraPeople, setExtraPeople] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<'qris' | 'cash'>('qris');
   const [paymentScheme, setPaymentScheme] = useState<'full' | 'dp'>('full');
   const [notes, setNotes] = useState('');
@@ -84,7 +86,18 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
   );
   const unitPrice =
     customerType === 'Internal Sekolah' ? internalVal : publicVal;
-  const totalPrice = showQuantityInput ? unitPrice * quantity : unitPrice;
+
+  // Hitung paket bundling khusus Photobooth Strip: tiap kelipatan 3 strip hanya bayar 2 strip (misal 1 strip 10k -> 3 strip 20k)
+  const bundleCount = isPhotoboothStrip ? Math.floor(quantity / 3) : 0;
+  const remainderStrips = isPhotoboothStrip ? quantity % 3 : quantity;
+  const normalSubtotal = showQuantityInput ? unitPrice * quantity : unitPrice;
+  const baseCalculatedPrice = isPhotoboothStrip
+    ? bundleCount * (unitPrice * 2) + remainderStrips * unitPrice
+    : normalSubtotal;
+  const extraStripCost = isPhotobooth ? extraStrips * 3000 : 0;
+  const extraPeopleCost = isPhotobooth ? extraPeople * 2000 : 0;
+  const totalPrice = baseCalculatedPrice + extraStripCost + extraPeopleCost;
+  const bundleDiscount = Math.max(0, normalSubtotal - baseCalculatedPrice);
   const payableNow = paymentScheme === 'dp' ? Math.ceil(totalPrice * 0.5) : totalPrice;
 
   // Pilihan sesi waktu berbeda antara Photobooth (maks 15.00), produk, vs jadwal jasa umum
@@ -164,12 +177,24 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
       const bookingCode = `TAV-${Date.now().toString().slice(-4)}${randomSuffix}`;
 
       const qtyText = showQuantityInput ? ` (${quantity} ${quantityUnitLabel})` : '';
+      const bundleTag =
+        isPhotoboothStrip && bundleCount > 0
+          ? ` [Paket Bundling ${bundleCount}x3 strip - Hemat Rp ${bundleDiscount.toLocaleString('id-ID')}]`
+          : '';
+      const addOnParts: string[] = [];
+      if (isPhotobooth && extraStrips > 0) {
+        addOnParts.push(`+${extraStrips} strip cetak (@3rb)`);
+      }
+      if (isPhotobooth && extraPeople > 0) {
+        addOnParts.push(`+${extraPeople} orang (@2rb)`);
+      }
+      const addOnTag = addOnParts.length > 0 ? ` | Add-on: ${addOnParts.join(', ')}` : '';
       const paymentTag = isPhotobooth
         ? ` | Bayar: ${paymentMethod.toUpperCase()} (${paymentScheme === 'dp' ? `DP 50% Rp ${payableNow.toLocaleString('id-ID')}` : 'Lunas'})`
         : '';
 
       const formattedSlot = isPhotobooth
-        ? `Studio TAV: ${timeSlot}${qtyText}${paymentTag}`
+        ? `Studio TAV: ${timeSlot}${qtyText}${bundleTag}${addOnTag}${paymentTag}`
         : isMerchProduct
           ? `Ambil: ${timeSlot}${qtyText}${notes ? ` - ${notes}` : ''}`
           : `Layanan: ${timeSlot}${qtyText}${notes ? ` - ${notes}` : ''}`;
@@ -278,7 +303,7 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
                 required
                 pattern="[A-Za-zÀ-ÖØ-öø-ÿ' -]+"
                 title="Nama hanya boleh berisi huruf alfabet"
-                placeholder={isMerchProduct || isPhotobooth ? 'Nama..' : 'Nama Pemesan / Instansi'}
+                placeholder={isMerchProduct || isPhotobooth ? 'Misal: Budi Santoso' : 'Nama Pemesan / Instansi'}
                 value={customerName}
                 onBeforeInput={(e) => {
                   const nativeEvent = e.nativeEvent as InputEvent;
@@ -341,6 +366,75 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
                 onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
               />
+              {isPhotoboothStrip && (
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-medium text-slate-600">
+                    Promo Bundling: <strong>3 strip = Rp {(unitPrice * 2).toLocaleString('id-ID')}</strong>
+                  </span>
+                  {bundleDiscount > 0 ? (
+                    <span className="rounded-md bg-emerald-100 px-2 py-0.5 font-bold text-emerald-700">
+                      Hemat Rp {bundleDiscount.toLocaleString('id-ID')}!
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setQuantity(3)}
+                      className="font-semibold text-orange-600 underline hover:text-orange-700"
+                    >
+                      Pilih 3 strip (Rp {(unitPrice * 2).toLocaleString('id-ID')})
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Add-on Khusus Photobooth: Tambah Strip (+3k) & Tambah Orang (+2k) */}
+          {isPhotobooth && (
+            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <span className="block text-xs font-bold text-slate-800">
+                Tambahan (Add-on) Photobooth
+              </span>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-700">
+                      Tambah Strip
+                    </label>
+                    <span className="text-[11px] font-semibold text-orange-600">
+                      +Rp 3.000 / strip
+                    </span>
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={extraStrips}
+                    onChange={(e) => setExtraStrips(Math.max(0, Number(e.target.value)))}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-700">
+                      Tambah Orang
+                    </label>
+                    <span className="text-[11px] font-semibold text-orange-600">
+                      +Rp 2.000 / orang
+                    </span>
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={extraPeople}
+                    onChange={(e) => setExtraPeople(Math.max(0, Number(e.target.value)))}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-orange-500 focus:outline-none"
+                  />
+                </div>
+              </div>
             </div>
           )}
 
@@ -492,6 +586,11 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
           {/* Ringkasan Harga & Submit */}
           <div className="flex items-center justify-between border-t border-slate-100 pt-4">
             <div>
+              {bundleDiscount > 0 && (
+                <span className="block text-[11px] font-medium text-slate-400 line-through">
+                  Rp {Number(normalSubtotal).toLocaleString('id-ID')}
+                </span>
+              )}
               <span className="block text-[11px] text-slate-500">
                 {isPhotobooth && paymentScheme === 'dp'
                   ? `DP 50% dari Rp ${Number(totalPrice).toLocaleString('id-ID')}`
