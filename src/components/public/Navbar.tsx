@@ -37,13 +37,19 @@ export default function Navbar() {
         <Link href="/" className="flex items-center gap-3">
           <div className="flex items-center gap-2">
             <img
-              src="/images/logo-sekolah.png"
+              src="/images/logo53.png"
               alt="Logo Sekolah"
               className="h-8 w-8 object-contain sm:h-9 sm:w-9"
             />
             <span className="h-5 w-px bg-slate-200" />
             <img
-              src="/images/logo-tav.png"
+              src="/images/TAV.png"
+              alt="Logo Unit Produksi TAV"
+              className="h-8 w-8 object-contain sm:h-9 sm:w-9"
+            />
+            <span className="h-5 w-px bg-slate-200" />
+            <img
+              src="/images/up.png"
               alt="Logo Unit Produksi TAV"
               className="h-8 w-8 object-contain sm:h-9 sm:w-9"
             />
