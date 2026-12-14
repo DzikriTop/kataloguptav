@@ -381,12 +381,12 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Nama Lengkap (Huruf Saja)
+                Nama Lengkap
               </label>
               <input
                 type="text"
                 required
-                placeholder="Contoh: Budi Santoso"
+                placeholder="Nama/Instansi"
                 value={customerName}
                 onBeforeInput={(e) => {
                   const ev = e as unknown as { data?: string; preventDefault: () => void };
@@ -401,7 +401,7 @@ export default function BookingModal({ product, isOpen, onClose }: BookingModalP
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Nomor WhatsApp (Angka Saja)
+                Nomor WhatsApp
               </label>
               <input
                 type="tel"
