@@ -75,14 +75,14 @@ export default function Navbar() {
           </Link>
 
           {/* Tombol Admin disembunyikan dari pengunjung umum, hanya muncul jika sudah login */}
-          {isAdminLoggedIn && (
+          {/* {isAdminLoggedIn && (
             <Link
               href="/admin"
               className="rounded-lg border border-orange-200 bg-orange-50 px-3.5 py-1.5 text-xs font-semibold text-orange-700 transition hover:bg-orange-100"
             >
               Panel Admin
             </Link>
-          )}
+          )} */}
         </nav>
       </div>
     </header>
